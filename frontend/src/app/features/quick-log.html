@@ -1,0 +1,61 @@
+<section class="search-area" aria-label="Quick log" (focusout)="searchFocusOut($event)">
+  <div class="search-heading">
+    <span class="eyebrow"><span class="number">01</span> THE BOX OFFICE</span>
+    <h1>Log a title.</h1>
+    <p>Find a movie or series. Log it in one click.</p>
+  </div>
+  <div class="search-control">
+    <div class="search-bar">
+      <div class="query-field">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
+        <input #searchInput type="search" aria-label="Find a movie or series" aria-controls="search-results"
+          placeholder="Search a title…" maxlength="160" autocomplete="off" [value]="query()"
+          (input)="search(searchInput.value)" (keydown)="searchKey($event)"
+          (focus)="state.searchOpen.set(!!query().trim())">
+        <kbd title="Focus search">/</kbd>
+      </div>
+      <select aria-label="Media type" [value]="kind()" (change)="changeKind($any($event.target).value)">
+        <option value="">All types</option>
+        <option value="movie">Movies</option>
+        <option value="tv">TV series</option>
+      </select>
+      <input class="year" aria-label="Release year" placeholder="Year" inputmode="numeric"
+        maxlength="4" [value]="year()" (input)="year.set($any($event.target).value); search()">
+    </div>
+    @if (state.searchOpen()) {
+      <div class="search-results" id="search-results" aria-label="Search results">
+        <div class="results-header">
+          <span class="eyebrow">CATALOG SEARCH</span>
+          <button type="button" class="text-button" (click)="state.searchOpen.set(false)">Close <span aria-hidden="true">×</span></button>
+        </div>
+        @if (searching()) {
+          <p class="result-message" role="status">Searching the catalog…</p>
+        } @else if (searchError()) {
+          <p class="result-message" role="alert">{{ searchError() }}</p>
+        } @else if (!results().length) {
+          <p class="result-message">No matching titles. Try another spelling, a shorter title, or clear the filters.</p>
+        } @else {
+          <p class="result-message key-hint"><kbd>↑</kbd> <kbd>↓</kbd> select · <kbd>Enter</kbd> watched · <kbd>Shift</kbd> + <kbd>Enter</kbd> watchlist</p>
+          <ul class="results-list">
+            @for (title of results(); track key(title); let i = $index) {
+              <li class="result" [class.selected]="selected() === i" [id]="'result-' + i" [attr.aria-current]="selected() === i ? 'true' : null">
+                @if (image(title.poster, 'w92'); as poster) { <img [src]="poster" alt="" loading="lazy"> }
+                @else { <span class="mini-poster" aria-hidden="true">▶</span> }
+                <div class="result-title"><strong>{{ title.name }}</strong>
+                  <small>{{ title.type === 'tv' ? 'TV series' : 'Movie' }} · {{ title.year || 'Year unknown' }}
+                    @if (state.statusByTitle().get(key(title)); as status) { · <span>{{ statuses[status] }}</span> }
+                  </small>
+                  <app-title-metadata [title]="title" [compact]="true" />
+                </div>
+                <div class="result-actions">
+                  <button type="button" class="button small primary" [attr.aria-label]="'Mark ' + title.name + ' watched'" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watched')">✓ Watched</button>
+                  <button type="button" class="button small" [attr.aria-label]="'Want to watch ' + title.name" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watchlist')">+ <span>Want to watch</span></button>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+  </div>
+</section>

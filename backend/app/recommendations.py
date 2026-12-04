@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 from .catalog import convert
 from .schemas import GENRES, Title
-from .tmdb import tmdb_get
+from .provider import tmdb_get
 
 
 def showing(library, region, provider, page):

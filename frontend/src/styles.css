@@ -73,7 +73,8 @@ select option { background: #211b29; color: var(--cream); }
 .feedback { min-height: 26px; margin: 7px 0 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; color: var(--cream); font-size: .85rem; }
 .feedback.has-feedback { width: fit-content; max-width: 100%; padding: 3px 12px; background: #33242d; border: 1px dashed #906055; border-radius: 5px; }
 /* Keep confirmation and Undo reachable when the search results hang over the deck. */
-.search-area:has(.search-results) + .feedback { position: relative; z-index: 6; }
+app-quick-log { display: block; }
+app-quick-log:has(.search-results) + .feedback { position: relative; z-index: 6; }
 .feedback .error { color: #ffb396; }
 .text-button { background: none; border: 0; padding: 6px 2px; color: var(--accent); font-weight: 700; font-size: .82rem; }
 .text-button:hover { text-decoration: underline; text-underline-offset: 4px; }

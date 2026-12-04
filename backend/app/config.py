@@ -12,4 +12,7 @@ TMDB_BASE_URL = "https://api.themoviedb.org/3"
 DATABASE = Path(os.environ.get(
     "WHATCHNEXT_DB", Path.home() / "Library/Application Support/WhatchNext/library.sqlite3",
 )).expanduser()
+CATALOG_CACHE = Path(os.environ.get(
+    "WHATCHNEXT_CACHE", DATABASE.with_name(f"{DATABASE.stem}.catalog.sqlite3"),
+)).expanduser()
 WEB_ROOT = BACKEND.parent / "frontend/dist/frontend/browser"

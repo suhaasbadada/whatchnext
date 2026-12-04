@@ -6,14 +6,17 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, library, recommendations
-from .config import WEB_ROOT
+from . import catalog, library, provider, recommendations
+from .config import CATALOG_CACHE, DATABASE, WEB_ROOT
 from .schemas import Action, MediaType, Undo
 
 
 @asynccontextmanager
 async def lifespan(_app):
+    if CATALOG_CACHE.resolve() == DATABASE.resolve():
+        raise RuntimeError("WHATCHNEXT_CACHE must be separate from the library database.")
     library.initialize()
+    provider.cache.initialize()
     yield
 
 

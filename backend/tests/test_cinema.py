@@ -7,7 +7,8 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import catalog, library, recommendations
+from app import catalog, library, provider, recommendations
+from app.catalog_cache import CatalogCache
 from app.catalog import normalize
 from app.main import app
 
@@ -20,6 +21,7 @@ class LocalLibraryTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
         self.enterContext(patch.object(library, "DATABASE", Path(directory) / "test.sqlite3"))
+        self.enterContext(patch.object(provider, "cache", CatalogCache(Path(directory) / "catalog.sqlite3")))
 
     def client(self, cookies=None):
         return TestClient(app, base_url="http://127.0.0.1", cookies=cookies)
