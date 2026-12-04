@@ -62,6 +62,9 @@ class CatalogCacheTest(unittest.TestCase):
                 for _ in range(2):
                     self.assertEqual(client.post("/api/library/metadata").json()["entries"][0]["title"]["vote_count"], 25)
                 self.assertEqual(sum(calls.values()), 4)
+                for _ in range(2):
+                    self.assertEqual(client.get("/api/showing?region=US&page=1").status_code, 200)
+                self.assertEqual(sum(calls.values()), 6)
 
             restarted = CatalogCache(self.path, clock=lambda: self.now)
             with patch.object(provider, "cache", restarted), TestClient(
@@ -71,13 +74,13 @@ class CatalogCacheTest(unittest.TestCase):
                 client.get("/api/showing?region=US&page=1")
                 client.get("/api/availability/movie/567?region=GB")
                 client.post("/api/library/metadata")
-                self.assertEqual(sum(calls.values()), 4)
+                self.assertEqual(sum(calls.values()), 6)
                 client.get("/api/search?q=Fixture&kind=movie&year=2020")
                 client.get("/api/search?q=Fixture&kind=tv&year=2021")
                 client.get("/api/showing?region=US&page=2")
                 for country in ("US", "GB", "US"):
                     client.get(f"/api/showing?region={country}&provider=8&page=1")
-                self.assertEqual(sum(calls.values()), 11)
+                self.assertEqual(sum(calls.values()), 15)
                 self.assertTrue(all(count == 1 for count in calls.values()))
             with sqlite3.connect(self.path) as db:
                 keys = db.execute("SELECT key FROM responses").fetchall()

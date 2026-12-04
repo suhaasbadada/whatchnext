@@ -20,7 +20,9 @@ export function acceptsShortcut(event: KeyboardEvent) {
 @Injectable()
 export class CinemaState {
   private readonly api = inject(CinemaApi);
-  private readonly changes = new Subject<{ kind: 'edit' | 'undo'; token: string | null }>();
+  private readonly changes = new Subject<
+    { kind: 'edit'; choice: Choice; token: string | null } | { kind: 'undo'; token: string }
+  >();
   readonly libraryChanges = this.changes.asObservable();
   private readonly snapshot = signal<Library>({ entries: [], excluded: [], undo: null });
   private readonly metadata = signal(new Map<string, Title>());
@@ -88,7 +90,7 @@ export class CinemaState {
       const library = await firstValueFrom(this.api.act(title, choice));
       this.snapshot.set(library);
       this.notice.set(`${FEEDBACK[choice]} · ${title.name}`);
-      this.changes.next({ kind: 'edit', token: library.undo });
+      this.changes.next({ kind: 'edit', choice, token: library.undo });
       return true;
     } catch (error) {
       this.editError.set(errorMessage(error, 'Could not save that change. Try again.'));

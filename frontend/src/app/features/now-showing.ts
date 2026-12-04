@@ -52,17 +52,28 @@ export class NowShowing {
         });
       }
     });
-    this.state.libraryChanges.pipe(takeUntilDestroyed()).subscribe(({ kind, token }) => {
-      if (kind === 'undo') {
-        this.restorePick(token);
+    this.state.libraryChanges.pipe(takeUntilDestroyed()).subscribe(change => {
+      if (change.kind === 'undo') {
+        this.restorePick(change.token);
         return;
       }
       const previous = this.current();
       const excluded = new Set(this.state.library().excluded);
       this.deck.update(items => items.filter(item => !excluded.has(titleKey(item.title))));
       if (this.current() !== previous) this.closeAvailability();
+      if (change.choice !== 'skip') this.refreshNextBatch();
       if (!this.deck().length && !this.exhausted()) void this.loadDeck();
     });
+  }
+
+  private refreshNextBatch() {
+    // Leave the current card and its Undo intact, but rank the next batch with the new history.
+    this.nextPage = 1;
+    this.exhausted.set(false);
+    if (this.deckBusy()) {
+      this.deckRequest++;
+      this.deckBusy.set(false);
+    }
   }
 
   private restorePick(token: string | null) {

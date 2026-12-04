@@ -1,0 +1,136 @@
+import unittest
+from collections import Counter
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from app import recommendations
+from app.schemas import Title
+from app.taste import Candidate, history_seeds, quality, rank, source_seeds
+
+
+def row(number, name, genres, *, kind="movie", rating=7.5, votes=300, year="2020", language="en"):
+    return {
+        "id": number, "media_type": kind, "title" if kind == "movie" else "name": name,
+        "release_date" if kind == "movie" else "first_air_date": f"{year}-01-01",
+        "genre_ids": genres, "vote_average": rating, "vote_count": votes,
+        "original_language": language,
+    }
+
+
+def entry(number, name, genres, *, status="watched", loved=False, tonight=False, kind="movie"):
+    return {
+        "title": {"id": number, "name": name, "type": kind, "genres": genres, "language": "en"},
+        "status": status, "loved": loved, "tonight": tonight,
+    }
+
+
+def envelope(rows, pages=1):
+    return {"total_pages": pages, "results": rows}
+
+
+class RecommendationTest(unittest.TestCase):
+    def test_watched_history_changes_order_and_includes_distinct_tastes_and_wildcard(self):
+        baseline = [
+            row(1, "Drama Only", [18], votes=900, rating=8.3),
+            row(2, "Quiet Laughs", [35], kind="tv"),
+            row(3, "Orbit: First Flight", [878, 12]),
+            row(4, "Orbit: Return", [878, 12]),
+            row(5, "Dark Lab", [27, 878]),
+            row(6, "Midnight House", [27, 9648]),
+            row(8, "Watched Already", [878]),
+            row(9, "Passed Already", [27]),
+            row(10, "Upcoming", [878], year="2099"),
+        ]
+        history = [entry(8, "Watched Already", [878, 12])] + [
+            entry(20 + i, f"Older science fiction {i}", [878, 12, 18]) for i in range(15)
+        ] + [entry(50 + i, f"Older horror {i}", [27, 9648, 18]) for i in range(9)]
+
+        def upstream(endpoint, **kwargs):
+            if endpoint == "trending/all/week":
+                return envelope(baseline)
+            if kwargs.get("with_genres") == 27:
+                return envelope([row(11, "Night Train", [27, 9648])])
+            if kwargs.get("with_genres") == 878:
+                return envelope([row(12, "Deep Space", [878, 12])])
+            return envelope([])
+
+        with patch.object(recommendations, "tmdb_get", side_effect=upstream):
+            cold = recommendations.showing({"entries": [], "excluded": ["movie:8", "movie:9"]}, "US", None, 1)
+            personalized = recommendations.showing({"entries": history, "excluded": ["movie:9"]}, "US", None, 1)
+        self.assertEqual(cold["items"][0]["title"].name, "Drama Only")
+        names = [pick["title"].name for pick in personalized["items"]]
+        self.assertNotEqual(names[0], "Drama Only")
+        self.assertTrue(set(names) & {"Midnight House", "Night Train"})
+        self.assertTrue(set(names) & {"Orbit: First Flight", "Deep Space"})
+        self.assertTrue(any(pick["title"].type == "tv" for pick in personalized["items"]))
+        self.assertEqual(sum(name.startswith("Orbit:") for name in names), 1)
+        self.assertFalse(set(names) & {"Watched Already", "Passed Already", "Upcoming"})
+        reasons = [pick["reason"] for pick in personalized["items"]]
+        self.assertTrue(any(reason.startswith("Based on your watch history:") for reason in reasons))
+        self.assertTrue(any(reason.startswith("Wildcard") for reason in reasons))
+        self.assertFalse(any("Drama in common" in reason or "loved" in reason for reason in reasons))
+
+    def test_quality_and_sparse_or_broad_signals(self):
+        tiny = Title(id=1, type="movie", name="Tiny", vote_average=10, vote_count=2, genres=[18])
+        established = Title(id=2, type="movie", name="Established", vote_average=8, vote_count=1000, genres=[18])
+        self.assertGreater(quality(established), quality(tiny))
+        for history in ([], [entry(3, "Unknown genres", [12345])], [entry(4, "Only Drama", [18])]):
+            seeds = history_seeds(history)
+            self.assertEqual(source_seeds(seeds), [])
+            ranked = rank([Candidate(tiny, "Trending"), Candidate(established, "Trending")], seeds, 6)
+            self.assertEqual([pick["reason"] for pick in ranked], ["Trending", "Trending"])
+            self.assertEqual(ranked[0]["title"], established)
+
+    def test_stronger_signals_and_movie_tv_combined_genres(self):
+        seeds = history_seeds([
+            entry(1, "Watched", [878]), entry(2, "Watching", [878], status="watching"),
+            entry(3, "Saved", [878], status="watchlist"),
+            entry(4, "Tonight", [878], status="watchlist", tonight=True),
+            entry(5, "Loved", [878], loved=True),
+        ])
+        self.assertEqual([seed.title.name for seed in seeds], ["Loved", "Tonight", "Saved", "Watching", "Watched"])
+        show = Title(id=6, type="tv", name="Space TV", genres=[10765], language="en")
+        result = rank([Candidate(show, "Trending")], seeds, 6)
+        self.assertIn("Based on a title you loved", result[0]["reason"])
+
+    def test_service_filter_targets_real_history_genres_and_caps_upstream_calls(self):
+        calls = Counter()
+
+        def upstream(endpoint, **params):
+            calls[endpoint, params.get("page"), params.get("with_genres")] += 1
+            self.assertEqual(params["watch_region"], "IN")
+            self.assertEqual(params["with_watch_providers"], 8)
+            self.assertEqual(params["with_watch_monetization_types"], "flatrate|free|ads")
+            if params.get("with_genres") == 878:
+                return envelope([row(20, "Filtered Sci-Fi", [878])], pages=500)
+            if params.get("with_genres") == 35:
+                raise HTTPException(503, "Optional provider feed failed")
+            return envelope([], pages=3)
+
+        history = [entry(1, "Science", [878]), entry(2, "Comedy show", [35], kind="tv")]
+        with patch.object(recommendations, "tmdb_get", side_effect=upstream):
+            first = recommendations.showing({"entries": history, "excluded": []}, "IN", 8, 1)
+            next_batch = recommendations.showing({"entries": history, "excluded": []}, "IN", 8, 2)
+        self.assertEqual(sum(calls.values()), 6)
+        self.assertTrue(all(count == 1 for count in calls.values()))
+        self.assertEqual(first["items"][0]["title"].name, "Filtered Sci-Fi")
+        self.assertIn("watch history", first["items"][0]["reason"])
+        self.assertEqual(first["next_page"], 2)
+        self.assertEqual(next_batch["next_page"], 3)
+
+    def test_optional_sources_fail_gracefully_without_hiding_a_total_outage(self):
+        history = {"entries": [entry(1, "Science", [878])], "excluded": []}
+
+        def only_base(endpoint, **_params):
+            if endpoint == "trending/all/week":
+                return envelope([row(3, "Base Title", [35])])
+            raise HTTPException(503)
+
+        with patch.object(recommendations, "tmdb_get", side_effect=only_base) as upstream:
+            result = recommendations.showing(history, "US", None, 1)
+            self.assertEqual(upstream.call_count, 3)
+            self.assertEqual(result["items"][0]["reason"], "Trending this week")
+        with patch.object(recommendations, "tmdb_get", side_effect=HTTPException(503)):
+            with self.assertRaises(HTTPException):
+                recommendations.showing(history, "US", None, 1)
