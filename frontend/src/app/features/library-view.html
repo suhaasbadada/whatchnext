@@ -1,0 +1,65 @@
+@if (state.panel() === 'library') {
+  <section aria-labelledby="library-title">
+    <div class="section-header">
+      <div><span class="eyebrow"><span class="number">03</span> THE ARCHIVE</span><h2 id="library-title">My <em>library.</em></h2></div>
+      <span class="section-stat">{{ watchedCount() }} WATCHED</span>
+    </div>
+    <div class="library-filters" aria-label="Filter library">
+      @for (option of filters; track option.value) {
+        <button class="button small" type="button" [attr.aria-pressed]="filter() === option.value" (click)="filter.set(option.value)">{{ option.label }}</button>
+      }
+    </div>
+    @if (metadataBusy()) {
+      <p class="metadata-progress" role="status">Looking up missing TMDB ratings…</p>
+    } @else if (moreMetadata()) {
+      <button class="text-button" type="button" (click)="loadLibraryMetadata()">Look up more ratings</button>
+    }
+    <div class="shelf">
+      @for (entry of entries(); track key(entry.title)) {
+        <article class="shelf-card">
+          @if (image(entry.title.poster); as poster) { <img [src]="poster" alt="" loading="lazy"> }
+          @else { <div class="shelf-placeholder" aria-hidden="true">▶</div> }
+          <div class="shelf-copy">
+            <small>{{ entry.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ entry.title.year || 'YEAR UNLISTED' }}</small>
+            <h3>{{ entry.title.name }}</h3>
+            <app-title-metadata [title]="entry.title" [compact]="true" />
+            <select [attr.aria-label]="'Status for ' + entry.title.name" [value]="entry.status" [disabled]="state.editing()" (change)="changeStatus(entry.title, $any($event.target))">
+              <option value="watched">Watched</option>
+              <option value="watching">Watching</option>
+              <option value="watchlist">Watchlist</option>
+            </select>
+            <div class="shelf-actions">
+              <button type="button" class="text-button" [attr.aria-pressed]="entry.loved" [disabled]="state.editing()" (click)="state.act(entry.title, 'love')">{{ entry.loved ? '♥' : '♡' }} Loved it</button>
+              <button type="button" class="text-button neutral" [disabled]="state.editing()" (click)="state.act(entry.title, 'remove')">Remove</button>
+            </div>
+          </div>
+        </article>
+      } @empty {
+        <div class="empty"><span class="eyebrow">THE SHELF IS CLEAR</span><p>{{ filter() === 'all' ? 'Search above to log your first movie or series.' : 'No titles in this category yet.' }}</p></div>
+      }
+    </div>
+  </section>
+} @else if (state.panel() === 'tonight') {
+  <section aria-labelledby="tonight-title">
+    <div class="section-header">
+      <div><span class="eyebrow"><span class="number">04</span> THE SHORTLIST</span><h2 id="tonight-title">Watch <em>tonight.</em></h2></div>
+      <span class="section-stat">{{ state.tonight().length }} / 3 PICKS</span>
+    </div>
+    <div class="shelf">
+      @for (entry of state.tonight(); track key(entry.title)) {
+        <article class="shelf-card">
+          @if (image(entry.title.poster); as poster) { <img [src]="poster" alt="" loading="lazy"> }
+          @else { <div class="shelf-placeholder" aria-hidden="true">▶</div> }
+          <div class="shelf-copy">
+            <small>{{ entry.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ entry.title.year || 'YEAR UNLISTED' }}</small>
+            <h3>{{ entry.title.name }}</h3>
+            <button type="button" class="button small primary" [disabled]="state.editing()" (click)="state.act(entry.title, 'watched')">✓ Watched</button>
+            <button type="button" class="text-button neutral" [disabled]="state.editing()" (click)="state.act(entry.title, 'unshortlist')">Remove pick</button>
+          </div>
+        </article>
+      } @empty {
+        <div class="empty"><span class="eyebrow">THREE SEATS RESERVED</span><p>Choose Watch tonight on up to three titles from Now showing.</p><button type="button" class="button" (click)="state.setPanel('showing')">Back to the deck →</button></div>
+      }
+    </div>
+  </section>
+}

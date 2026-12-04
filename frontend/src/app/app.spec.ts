@@ -15,8 +15,10 @@ describe('App', () => {
   it('opens on quick logging and discovery with an empty local library', async () => {
     const fixture = TestBed.createComponent(App);
     const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
     http.expectOne('/api/state').flush({ entries: [], excluded: [], undo: null });
     await Promise.resolve();
+    fixture.detectChanges();
     http.expectOne('/api/showing?region=US&page=1').flush({ items: [], next_page: null });
     http.expectOne('/api/providers?region=US').flush([]);
     fixture.detectChanges();
@@ -29,6 +31,7 @@ describe('App', () => {
   it('marks a deck title watched via ArrowDown, leaves search alone, and restores the card on undo', async () => {
     const fixture = TestBed.createComponent(App);
     const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
     const title = {
       id: 1, type: 'movie', name: 'First feature', original: '', year: '2000',
       poster: null, backdrop: null, overview: '',
@@ -38,11 +41,13 @@ describe('App', () => {
     const empty = { entries: [], excluded: [], undo: null };
     http.expectOne('/api/state').flush(empty);
     await Promise.resolve();
+    fixture.detectChanges();
     http.expectOne('/api/showing?region=US&page=1').flush({
       items: [{ title, reason: 'Trending' }, { title: next, reason: 'Trending' }], next_page: null,
     });
     http.expectOne('/api/providers?region=US').flush([]);
     await fixture.whenStable();
+    fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     const button = page.querySelector<HTMLButtonElement>('[aria-keyshortcuts="ArrowDown"]');
     expect(button?.textContent).toContain('Already watched');

@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 from .config import DATABASE
 from .schemas import Title
-from .tmdb import tmdb_get
+from .provider import DAY, tmdb_get
 
 METADATA_BATCH = 6
 _metadata_lock = Lock()
@@ -110,9 +110,9 @@ def _fetch_metadata(key):
                 "vote_count": count, "vote_average": score if count else None,
                 "genres": [genre["id"] for genre in (details.get("genres") or [])],
             }
-            return key, json.dumps(data), None if count else int(time()) + 86400
-    except HTTPException:
-        pass
+            return key, json.dumps(data), None if count else int(time()) + 7 * DAY
+    except HTTPException as error:
+        return key, None, int(time()) + max(300, int((error.headers or {}).get("Retry-After", 0)))
     return key, None, int(time()) + 300
 
 

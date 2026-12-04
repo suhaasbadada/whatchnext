@@ -3,10 +3,9 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
-import requests
-
+from .catalog_cache import UpstreamError
+from .provider import telugu_wiki, tmdb_get
 from .schemas import Title
-from .tmdb import tmdb_get
 
 REGIONS = {"US": "United States", "IN": "India", "GB": "United Kingdom", "CA": "Canada", "AU": "Australia"}
 
@@ -50,20 +49,12 @@ def telugu_alias(query):
     if not re.search(r"[\u0c05-\u0c39]", query):
         return None
     try:
-        response = requests.get(
-            "https://te.wikipedia.org/w/api.php",
-            params={"action": "query", "titles": query, "redirects": 1, "prop": "langlinks",
-                    "lllang": "en", "format": "json", "formatversion": 2},
-            headers={"User-Agent": "WhatchNext/0.1 (github.com/suhaasbadada/whatchnext)"},
-            timeout=(2, 3),
-        )
-        response.raise_for_status()
-        for page in response.json().get("query", {}).get("pages", []):
+        for page in telugu_wiki(query).get("query", {}).get("pages", []):
             for link in page.get("langlinks", []):
                 match = re.fullmatch(r"(.+) \((?:(\d{4}) )?(film|TV series)\)", link["title"])
                 if match:
                     return match[1], int(match[2]) if match[2] else None, "movie" if match[3] == "film" else "tv"
-    except (requests.RequestException, ValueError):
+    except UpstreamError:
         pass  # Allow ordinary TMDB partial and typo fallback when the alias source is offline.
     return None
 

@@ -14,6 +14,7 @@ export interface Title {
   poster: string | null;
   backdrop: string | null;
   overview: string;
+  genres?: number[];
   genre_names?: string[];
   vote_average?: number | null;
   vote_count?: number | null;
