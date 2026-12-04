@@ -1,2 +1,241 @@
-<app-header></app-header>
-<router-outlet></router-outlet>
+<header class="site-header">
+  <div class="header-inner">
+    <button class="wordmark" type="button" (click)="setPanel('showing')" aria-label="WhatchNext home">
+      <span class="brand-icon" aria-hidden="true">▶</span>
+      <span>Whatch<span class="accent">Next</span><small>THE PERSONAL CINEMA</small></span>
+    </button>
+    <nav aria-label="Cinema">
+      <button type="button" [attr.aria-current]="panel() === 'showing' ? 'page' : null" (click)="setPanel('showing')">Now showing</button>
+      <button type="button" [attr.aria-current]="panel() === 'library' ? 'page' : null" (click)="setPanel('library')">My library</button>
+      <button type="button" class="tonight-nav" [attr.aria-current]="panel() === 'tonight' ? 'page' : null" (click)="setPanel('tonight')">
+        Tonight <span>{{ tonight().length }}/3</span>
+      </button>
+    </nav>
+    <div class="local"><span></span> PRIVATE · LOCAL</div>
+  </div>
+</header>
+
+<main>
+  <section class="search-area" aria-label="Quick log" (focusout)="searchFocusOut($event)">
+    <div class="search-heading">
+      <span class="eyebrow"><span class="number">01</span> THE BOX OFFICE</span>
+      <h1>Log a title.</h1>
+      <p>Find a movie or series. Log it in one click.</p>
+    </div>
+    <div class="search-control">
+      <div class="search-bar">
+        <div class="query-field">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
+          <input #searchInput type="search" aria-label="Find a movie or series" aria-controls="search-results"
+            placeholder="Search a title…" maxlength="160" autocomplete="off" [value]="query()"
+            (input)="search(searchInput.value)" (keydown)="searchKey($event)"
+            (focus)="searchOpen.set(!!query().trim())">
+          <kbd title="Focus search">/</kbd>
+        </div>
+        <select aria-label="Media type" [value]="kind()" (change)="changeKind($any($event.target).value)">
+          <option value="">All types</option>
+          <option value="movie">Movies</option>
+          <option value="tv">TV series</option>
+        </select>
+        <input class="year" aria-label="Release year" placeholder="Year" inputmode="numeric"
+          maxlength="4" [value]="year()" (input)="year.set($any($event.target).value); search()">
+      </div>
+      @if (searchOpen()) {
+        <div class="search-results" id="search-results" aria-label="Search results">
+          <div class="results-header">
+            <span class="eyebrow">CATALOG SEARCH</span>
+            <button type="button" class="text-button" (click)="searchOpen.set(false)">Close <span aria-hidden="true">×</span></button>
+          </div>
+          @if (searching()) {
+            <p class="result-message" role="status">Searching the catalog…</p>
+          } @else if (searchError()) {
+            <p class="result-message" role="alert">{{ searchError() }}</p>
+          } @else if (!results().length) {
+            <p class="result-message">No matching titles. Try another spelling, a shorter title, or clear the filters.</p>
+          } @else {
+            <p class="result-message key-hint"><kbd>↑</kbd> <kbd>↓</kbd> select · <kbd>Enter</kbd> watched · <kbd>Shift</kbd> + <kbd>Enter</kbd> watchlist</p>
+            <ul class="results-list">
+              @for (title of results(); track key(title); let i = $index) {
+                <li class="result" [class.selected]="selected() === i" [id]="'result-' + i" [attr.aria-current]="selected() === i ? 'true' : null">
+                  @if (image(title.poster, 'w92'); as poster) { <img [src]="poster" alt="" loading="lazy"> }
+                  @else { <span class="mini-poster" aria-hidden="true">▶</span> }
+                  <div class="result-title"><strong>{{ title.name }}</strong>
+                    <small>{{ title.type === 'tv' ? 'TV series' : 'Movie' }} · {{ title.year || 'Year unknown' }}
+                      @if (statusByTitle().get(key(title)); as status) { · <span>{{ statuses[status] }}</span> }
+                    </small>
+                  </div>
+                  <div class="result-actions">
+                    <button type="button" class="button small primary" [attr.aria-label]="'Mark ' + title.name + ' watched'" [disabled]="editing() || !ready()" (click)="quickLog(title, 'watched')">✓ Watched</button>
+                    <button type="button" class="button small" [attr.aria-label]="'Want to watch ' + title.name" [disabled]="editing() || !ready()" (click)="quickLog(title, 'watchlist')">+ <span>Want to watch</span></button>
+                  </div>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      }
+    </div>
+  </section>
+
+  <div class="feedback" [class.has-feedback]="notice() || editError() || library().undo">
+    <span role="status">{{ notice() }}</span>
+    @if (editError()) { <span class="error" role="alert">{{ editError() }}</span> }
+    @if (library().undo) { <button type="button" class="text-button" [disabled]="editing()" (click)="undo()">↶ Undo</button> }
+  </div>
+  @if (loadError()) {
+    <div class="empty"><p role="alert">{{ loadError() }}</p><button type="button" class="button" (click)="initialize()">Retry</button></div>
+  }
+
+  @if (panel() === 'showing') {
+    <section aria-labelledby="showing-title" class="showing">
+      <div class="section-header">
+        <div>
+          <span class="eyebrow"><span class="number">02</span> THE DISCOVERY DECK</span>
+          <h2 id="showing-title">Now <em>showing.</em></h2>
+        </div>
+        <div class="availability-filters">
+          <label>Country
+            <select aria-label="Availability country" [value]="region()" (change)="changeRegion($any($event.target).value)">
+              @for (region of regionOptions; track region[0]) { <option [value]="region[0]">{{ region[1] }}</option> }
+            </select>
+          </label>
+          <label>Service
+            <select aria-label="Streaming service" [value]="provider()" (change)="provider.set($any($event.target).value); resetDeck()">
+              <option value="">Any service</option>
+              @for (option of providers(); track option.id) { <option [value]="option.id">{{ option.name }}</option> }
+            </select>
+          </label>
+          @if (providerError()) { <button type="button" class="text-button" (click)="loadProviders()">{{ providerError() }}</button> }
+        </div>
+      </div>
+
+      @if (current(); as pick) {
+        <article class="feature" [attr.aria-label]="pick.title.name">
+          @if (image(pick.title.backdrop || pick.title.poster, 'w1280'); as backdrop) {
+            <img class="backdrop" [src]="backdrop" alt="" fetchpriority="high">
+          }
+          <div class="feature-content">
+            <div class="feature-copy">
+              <div class="feature-label"><span></span>{{ provider() ? 'STREAMING DISCOVERY' : 'FEATURE PRESENTATION' }}</div>
+              <div class="title-meta">{{ pick.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ pick.title.year || 'YEAR UNLISTED' }}</div>
+              <h3>{{ pick.title.name }}</h3>
+              @if (pick.title.original && pick.title.original !== pick.title.name) { <p class="original">{{ pick.title.original }}</p> }
+              @if (pick.title.overview) { <p class="synopsis" tabindex="0">{{ pick.title.overview }}</p> }
+              <p class="reason"><span aria-hidden="true">✦</span> {{ pick.reason }}</p>
+            </div>
+            <div class="poster-frame" (pointerdown)="startGesture($event)" (pointerup)="endGesture($event)" (pointercancel)="cancelGesture()" [class.has-poster]="pick.title.poster">
+              @if (image(pick.title.poster, 'w500'); as poster) { <img [src]="poster" alt="" draggable="false"> }
+              @else { <div class="poster-placeholder"><span aria-hidden="true">▶</span>{{ pick.title.name }}</div> }
+              <span class="poster-tag">CINEMA<br>SELECTION</span>
+            </div>
+          </div>
+          <div class="feature-actions">
+            <div class="decision-buttons">
+              <button type="button" class="button decision" [disabled]="editing()" (click)="decide('skip')"><span aria-hidden="true">←</span> Skip</button>
+              <button type="button" class="button decision primary" [disabled]="editing()" (click)="decide('tonight')"><span aria-hidden="true">↑</span> Watch tonight</button>
+              <button type="button" class="button decision" [disabled]="editing()" (click)="decide('save')"><span aria-hidden="true">→</span> Save</button>
+            </div>
+            <button type="button" class="text-button where" [attr.aria-expanded]="showingAvailability()" (click)="checkAvailability(pick.title)">Where to watch <span aria-hidden="true">↗</span></button>
+          </div>
+        </article>
+        @if (showingAvailability()) {
+          <div class="availability" aria-live="polite">
+            <strong>Availability · {{ regions[region()] }}</strong>
+            @if (availability(); as info) {
+              @for (group of info.groups; track group.label) {
+                <p><span>{{ group.label }}</span> {{ group.names.join(' · ') }}</p>
+              } @empty { <p>No offers listed for this country.</p> }
+              @if (info.link) { <a [href]="info.link" target="_blank" rel="noopener noreferrer">See viewing options on TMDB ↗</a> }
+              <small>Listings by JustWatch via TMDB. Availability can change.</small>
+            } @else if (availabilityError()) { <p role="alert">{{ availabilityError() }}</p> }
+            @else { <p>Checking listings…</p> }
+          </div>
+        }
+        <div class="deck-caption">
+          <span>{{ provider() ? 'Filtered to offers listed for this service.' : 'Streaming availability is separate from discovery.' }} Skip only hides a title.</span>
+          <span class="keyboard-hint"><kbd>←</kbd> Skip <kbd>↑</kbd> Tonight <kbd>→</kbd> Save</span>
+          <span class="swipe-hint">Swipe the poster ← skip · ↑ tonight · → save</span>
+        </div>
+      } @else {
+        <div class="empty deck-empty">
+          @if (!ready() || deckBusy()) {
+            <span class="eyebrow">THE CURTAIN IS RISING</span>
+            <p role="status">{{ loadError() ? 'Your deck needs a local library connection.' : 'Finding your next feature…' }}</p>
+          } @else if (exhausted()) {
+            <span class="eyebrow">END OF THIS PROGRAM</span>
+            <p>No unseen titles left in this selection. Try another service or come back for a new lineup.</p>
+          } @else {
+            <p role="status">{{ deckError() || 'No unseen titles in this batch.' }}</p>
+            <button type="button" class="button" (click)="loadDeck()">{{ deckError() ? 'Retry' : 'Keep looking' }}</button>
+          }
+        </div>
+      }
+    </section>
+  } @else if (panel() === 'library') {
+    <section aria-labelledby="library-title">
+      <div class="section-header">
+        <div><span class="eyebrow"><span class="number">03</span> THE ARCHIVE</span><h2 id="library-title">My <em>library.</em></h2></div>
+        <span class="section-stat">{{ watchedCount() }} WATCHED</span>
+      </div>
+      <div class="library-filters" aria-label="Filter library">
+        @for (option of filters; track option.value) {
+          <button class="button small" type="button" [attr.aria-pressed]="filter() === option.value" (click)="filter.set(option.value)">{{ option.label }}</button>
+        }
+      </div>
+      <div class="shelf">
+        @for (entry of entries(); track key(entry.title)) {
+          <article class="shelf-card">
+            @if (image(entry.title.poster); as poster) { <img [src]="poster" alt="" loading="lazy"> }
+            @else { <div class="shelf-placeholder" aria-hidden="true">▶</div> }
+            <div class="shelf-copy">
+              <small>{{ entry.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ entry.title.year || 'YEAR UNLISTED' }}</small>
+              <h3>{{ entry.title.name }}</h3>
+              <select [attr.aria-label]="'Status for ' + entry.title.name" [value]="entry.status" [disabled]="editing()" (change)="changeStatus(entry.title, $any($event.target))">
+                <option value="watched">Watched</option>
+                <option value="watching">Watching</option>
+                <option value="watchlist">Watchlist</option>
+              </select>
+              <div class="shelf-actions">
+                <button type="button" class="text-button" [attr.aria-pressed]="entry.loved" [disabled]="editing()" (click)="act(entry.title, 'love')">{{ entry.loved ? '♥' : '♡' }} Loved it</button>
+                <button type="button" class="text-button neutral" [disabled]="editing()" (click)="act(entry.title, 'remove')">Remove</button>
+              </div>
+            </div>
+          </article>
+        } @empty {
+          <div class="empty"><span class="eyebrow">THE SHELF IS CLEAR</span><p>{{ filter() === 'all' ? 'Search above to log your first movie or series.' : 'No titles in this category yet.' }}</p></div>
+        }
+      </div>
+    </section>
+  } @else {
+    <section aria-labelledby="tonight-title">
+      <div class="section-header">
+        <div><span class="eyebrow"><span class="number">04</span> THE SHORTLIST</span><h2 id="tonight-title">Watch <em>tonight.</em></h2></div>
+        <span class="section-stat">{{ tonight().length }} / 3 PICKS</span>
+      </div>
+      <div class="shelf">
+        @for (entry of tonight(); track key(entry.title)) {
+          <article class="shelf-card">
+            @if (image(entry.title.poster); as poster) { <img [src]="poster" alt="" loading="lazy"> }
+            @else { <div class="shelf-placeholder" aria-hidden="true">▶</div> }
+            <div class="shelf-copy">
+              <small>{{ entry.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ entry.title.year || 'YEAR UNLISTED' }}</small>
+              <h3>{{ entry.title.name }}</h3>
+              <button type="button" class="button small primary" [disabled]="editing()" (click)="act(entry.title, 'watched')">✓ Watched</button>
+              <button type="button" class="text-button neutral" [disabled]="editing()" (click)="act(entry.title, 'unshortlist')">Remove pick</button>
+            </div>
+          </article>
+        } @empty {
+          <div class="empty"><span class="eyebrow">THREE SEATS RESERVED</span><p>Choose Watch tonight on up to three titles from Now showing.</p><button type="button" class="button" (click)="setPanel('showing')">Back to the deck →</button></div>
+        }
+      </div>
+    </section>
+  }
+</main>
+
+<footer>
+  <div><span class="footer-mark">Whatch<span class="accent">Next</span></span><span>A little cinema of your own.</span></div>
+  <div class="credits">
+    <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="https://files.readme.io/29c6fee-blue_short.svg" alt="TMDB"></a>
+    <p>This product uses the TMDB API but is not endorsed or certified by TMDB.<br>Availability data: <a href="https://www.justwatch.com/" target="_blank" rel="noopener noreferrer">JustWatch</a> via TMDB.</p>
+  </div>
+</footer>

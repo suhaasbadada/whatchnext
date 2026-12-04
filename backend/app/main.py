@@ -1,74 +1,92 @@
-import random
-from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from app.tmdb import get_trending_movies, get_random_movies, get_recommendations
-from app.queue_manager import init_queue, pop_next_movie, record_swipe, append_movies, user_queues
+from contextlib import asynccontextmanager
+from typing import Annotated
+from uuid import UUID, uuid4
 
-app = FastAPI()
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],          
-    allow_credentials=True,
-    allow_methods=["*"],          
-    allow_headers=["*"],
-)
-
-USER_ID = "suhaasbadada"
-
-class SwipeRequest(BaseModel):
-    movie_id: int
-    action: str
-
-def refill_queue_if_empty():
-    """Ensure the user's queue always has movies. Refill if empty."""
-    if USER_ID not in user_queues or not user_queues[USER_ID]:
-        try:
-            trending = get_trending_movies(10)
-            random_movies = get_random_movies(10)
-            recs = get_recommendations(limit=10)
-            initial_movies = trending + random_movies + recs
-            random.shuffle(initial_movies)
-            init_queue(USER_ID, initial_movies)
-        except Exception as e:
-            print("TMDB fetch failed:", e)
-            raise HTTPException(status_code=503, detail="TMDB fetch failed, try again later")
-
-@app.get("/next_movie")
-def next_movie():
-    refill_queue_if_empty()
-
-    movie = pop_next_movie(USER_ID)
-
-    if not movie:
-        refill_queue_if_empty()
-        movie = pop_next_movie(USER_ID)
-        if not movie:
-            raise HTTPException(status_code=503, detail="Unable to fetch movies, try again later")
-
-    return {"movie": movie}
+from . import catalog, library, recommendations
+from .config import WEB_ROOT
+from .schemas import Action, MediaType, Undo
 
 
-@app.post("/swipe")
-def swipe(req: SwipeRequest):
-    """Frontend sends: { movie_id: 123, action: 'right' }"""
+@asynccontextmanager
+async def lifespan(_app):
+    library.initialize()
+    yield
 
-    movie_id = req.movie_id
-    action = req.action
 
-    if action not in ["right", "left", "up"]:
-        raise HTTPException(status_code=400, detail="Invalid action")
+app = FastAPI(title="WhatchNext", lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
-    record_swipe(USER_ID, movie_id, action)
 
-    if action == "right":
-        try:
-            recs = get_recommendations(movie_id, limit=5)
-            append_movies(USER_ID, recs)
-        except Exception as e:
-            print("Failed to fetch recommendations:", e)
+def profile(request: Request, response: Response):
+    token = request.cookies.get("whatchnext_profile", "")
+    try:
+        return UUID(token).hex
+    except ValueError:
+        if request.method != "GET":
+            raise HTTPException(409, "Open the library before making changes.")
+        token = uuid4().hex
+        response.set_cookie("whatchnext_profile", token, httponly=True, samesite="strict", max_age=10 * 365 * 86400)
+        return token
 
-    refill_queue_if_empty()
 
-    return {"status": "ok", "movie_id": movie_id, "action": action}
+Profile = Annotated[str, Depends(profile)]
+
+
+def region_code(region: str):
+    if region not in catalog.REGIONS:
+        raise HTTPException(422, "Choose a supported country.")
+    return region
+
+
+Region = Annotated[str, Depends(region_code)]
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/state")
+def state(user: Profile, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return library.state(user)
+
+
+@app.post("/api/actions")
+def action(action: Action, user: Profile):
+    return library.apply(user, action)
+
+
+@app.post("/api/undo")
+def undo(body: Undo, user: Profile):
+    return library.undo(user, body.token)
+
+
+@app.get("/api/search")
+def search(q: Annotated[str, Query(min_length=1, max_length=160)], kind: MediaType | None = None,
+           year: Annotated[int | None, Query(ge=1800, le=2099)] = None):
+    return catalog.search(q, kind, year)
+
+
+@app.get("/api/showing")
+def showing(user: Profile, region: Region, provider: Annotated[int | None, Query(gt=0)] = None,
+            page: Annotated[int, Query(ge=1, le=500)] = 1):
+    return recommendations.showing(library.state(user), region, provider, page)
+
+
+@app.get("/api/providers")
+def providers(region: Region):
+    return catalog.providers(region)
+
+
+@app.get("/api/availability/{kind}/{title_id}")
+def availability(kind: MediaType, title_id: int, region: Region):
+    return catalog.availability(kind, title_id, region)
+
+
+if WEB_ROOT.is_dir():
+    app.mount("/", StaticFiles(directory=WEB_ROOT, html=True), name="web")
