@@ -76,4 +76,38 @@ describe('App', () => {
     expect(page.querySelector('.feature h3')?.textContent).toBe(title.name);
     http.verify();
   });
+
+  it('drops a cached alias after another tab updates the library, and rejects an older deck response', async () => {
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    const saved = {
+      id: 1, type: 'movie', name: 'A Film', original: '', year: '2000',
+      poster: null, backdrop: null, overview: '', equivalence_keys: ['confirmed-match'],
+    };
+    const alias = { ...saved, id: 2, name: 'An Alternate Title' };
+    const remake = { ...saved, id: 3, year: '2020', equivalence_keys: ['remake'] };
+    const pick = (title: typeof saved) => ({ title, reason: 'Trending' });
+    fixture.detectChanges();
+    http.expectOne('/api/state').flush({ entries: [], excluded: [], undo: null });
+    await Promise.resolve();
+    fixture.detectChanges();
+    const oldDeck = http.expectOne('/api/showing?region=US&page=1');
+    http.expectOne('/api/providers?region=US').flush([]);
+
+    window.dispatchEvent(new Event('focus'));
+    http.expectOne('/api/state').flush({
+      entries: [{ title: saved, status: 'watchlist', loved: false, tonight: false }],
+      excluded: ['movie:1'], excluded_equivalents: ['confirmed-match'], undo: 'from-other-tab',
+    });
+    await fixture.whenStable();
+    const freshDeck = http.expectOne('/api/showing?region=US&page=1');
+    freshDeck.flush({ items: [pick(alias), pick(remake)], next_page: null });
+    oldDeck.flush({ items: [pick(alias)], next_page: null });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('.feature h3')?.textContent).toBe('A Film');
+    expect(page.querySelector('.title-meta')?.textContent).toContain('2020');
+    http.verify();
+  });
 });

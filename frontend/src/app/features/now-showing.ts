@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
-import { Availability, CinemaApi, Deck, Pick, Provider, Title, errorMessage, image, titleKey } from '../cinema-api';
+import { Availability, CinemaApi, Deck, Pick, Provider, Title, deckExclusion, errorMessage, image, titleKey } from '../cinema-api';
 import { CinemaState, acceptsShortcut } from '../cinema-state';
 import { TitleMetadata } from '../title-metadata';
 
@@ -58,10 +58,10 @@ export class NowShowing {
         return;
       }
       const previous = this.current();
-      const excluded = new Set(this.state.library().excluded);
-      this.deck.update(items => items.filter(item => !excluded.has(titleKey(item.title))));
+      const blocked = deckExclusion(this.state.library());
+      this.deck.update(items => items.filter(item => !blocked(item.title)));
       if (this.current() !== previous) this.closeAvailability();
-      if (change.choice !== 'skip') this.refreshNextBatch();
+      if (change.kind === 'sync' ? change.refreshDeck : change.choice !== 'skip') this.refreshNextBatch();
       if (!this.deck().length && !this.exhausted()) void this.loadDeck();
     });
   }
@@ -80,7 +80,8 @@ export class NowShowing {
     const previous = this.lastPick;
     this.lastPick = null;
     if (!previous || previous.token !== token ||
-        previous.region !== this.region() || previous.provider !== this.provider()) {
+        previous.region !== this.region() || previous.provider !== this.provider() ||
+        deckExclusion(this.state.library())(previous.pick.title)) {
       this.resetDeck();
       return;
     }
@@ -107,8 +108,8 @@ export class NowShowing {
         const batch: Deck = await firstValueFrom(this.api.showing(this.region(), this.provider(), this.nextPage));
         if (request !== this.deckRequest) return;
         this.nextPage = batch.next_page;
-        const excluded = new Set(this.state.library().excluded);
-        const items = batch.items.filter(pick => !excluded.has(titleKey(pick.title)));
+        const blocked = deckExclusion(this.state.library());
+        const items = batch.items.filter(pick => !blocked(pick.title));
         if (items.length) {
           this.deck.set(items);
           return;

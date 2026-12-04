@@ -1,31 +1,13 @@
 import re
-import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
 from .catalog_cache import UpstreamError
 from .provider import telugu_wiki, tmdb_get
 from .schemas import Title
+from .title_identity import normalize
 
 REGIONS = {"US": "United States", "IN": "India", "GB": "United Kingdom", "CA": "Canada", "AU": "Australia"}
-
-
-def normalize(text):
-    # Strip Latin accent marks while retaining vowel marks in non-Latin scripts.
-    output = []
-    latin = False
-    for char in unicodedata.normalize("NFD", text.casefold()):
-        category = unicodedata.category(char)[0]
-        if category != "M":
-            latin = unicodedata.name(char, "").startswith("LATIN ")
-        if category in "LN":
-            output.append(char)
-        elif category == "M":
-            if not latin:
-                output.append(char)
-        elif char not in "'’":
-            output.append(" ")
-    return " ".join("".join(output).split())
 
 
 def convert(raw, kind=None):
@@ -33,10 +15,11 @@ def convert(raw, kind=None):
     name = raw.get("title") or raw.get("name")
     if kind not in ("movie", "tv") or not name or raw.get("adult"):
         return None
+    release = raw.get("release_date") or raw.get("first_air_date") or ""
     return Title(
         id=raw["id"], type=kind, name=name,
         original=raw.get("original_title") or raw.get("original_name") or "",
-        year=(raw.get("release_date") or raw.get("first_air_date") or "")[:4],
+        year=release[:4], release_date=release,
         poster=raw.get("poster_path"), backdrop=raw.get("backdrop_path"),
         overview=raw.get("overview") or "", genres=raw.get("genre_ids") or [],
         language=raw.get("original_language") or "",

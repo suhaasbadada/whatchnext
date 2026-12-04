@@ -25,6 +25,8 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 
 
 def profile(request: Request, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Cookie"
     token = request.cookies.get("whatchnext_profile", "")
     try:
         return UUID(token).hex
@@ -54,8 +56,7 @@ def health():
 
 
 @app.get("/api/state")
-def state(user: Profile, response: Response):
-    response.headers["Cache-Control"] = "no-store"
+def state(user: Profile):
     return library.state(user)
 
 
@@ -83,7 +84,14 @@ def search(q: Annotated[str, Query(min_length=1, max_length=160)], kind: MediaTy
 @app.get("/api/showing")
 def showing(user: Profile, region: Region, provider: Annotated[int | None, Query(gt=0)] = None,
             page: Annotated[int, Query(ge=1, le=500)] = 1):
-    return recommendations.showing(library.state(user), region, provider, page)
+    initial = library.state(user)
+    deck = recommendations.showing(initial, region, provider, page)
+    # A library edit may commit while the provider request is in flight.
+    latest = library.state(user)
+    if initial["excluded"] != latest["excluded"] or initial["excluded_equivalents"] != latest["excluded_equivalents"]:
+        blocked = recommendations.deck_exclusion(latest)
+        deck["items"] = [item for item in deck["items"] if not blocked(item["title"])]
+    return deck
 
 
 @app.get("/api/providers")

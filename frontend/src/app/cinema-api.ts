@@ -18,6 +18,7 @@ export interface Title {
   genre_names?: string[];
   vote_average?: number | null;
   vote_count?: number | null;
+  equivalence_keys?: string[];
 }
 
 export interface Entry {
@@ -30,6 +31,7 @@ export interface Entry {
 export interface Library {
   entries: Entry[];
   excluded: string[];
+  excluded_equivalents?: string[];
   undo: string | null;
 }
 
@@ -39,6 +41,12 @@ export interface Provider { id: number; name: string }
 export interface Availability { link: string | null; groups: { label: string; names: string[] }[] }
 
 export const titleKey = (title: Title) => `${title.type}:${title.id}`;
+export function deckExclusion(library: Library) {
+  const ids = new Set([...library.excluded, ...library.entries.map(entry => titleKey(entry.title))]);
+  const equivalents = new Set(library.excluded_equivalents);
+  return (title: Title) => ids.has(titleKey(title)) ||
+    (title.equivalence_keys ?? []).some(key => equivalents.has(key));
+}
 export const image = (path: string | null, size = 'w342') =>
   path && /^\/[\w.-]+$/.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : null;
 

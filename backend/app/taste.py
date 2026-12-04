@@ -4,8 +4,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .catalog import normalize
 from .schemas import GENRES, Title
+from .title_identity import normalize
 
 # Broad genres provide context but do not drive sourcing or explanations by themselves.
 BROAD_GENRES = {18, 10751}
