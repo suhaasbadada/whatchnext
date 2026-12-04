@@ -2,13 +2,20 @@
 
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from threading import Lock
+from time import time
 from uuid import uuid4
 
 from fastapi import HTTPException
 
 from .config import DATABASE
 from .schemas import Title
+from .tmdb import tmdb_get
+
+METADATA_BATCH = 6
+_metadata_lock = Lock()
 
 
 def initialize():
@@ -26,6 +33,9 @@ def initialize():
                 profile TEXT PRIMARY KEY, token TEXT NOT NULL, key TEXT NOT NULL,
                 previous TEXT
             );
+            CREATE TABLE IF NOT EXISTS title_metadata (
+                key TEXT PRIMARY KEY, data TEXT, retry_after INTEGER
+            );
         """)
 
 
@@ -39,12 +49,14 @@ def connection(write=False):
 
 def _state(db, profile):
     rows = db.execute(
-        "SELECT * FROM titles WHERE profile = ? ORDER BY updated DESC", (profile,),
+        """SELECT titles.*, title_metadata.data AS metadata FROM titles
+           LEFT JOIN title_metadata ON title_metadata.key = titles.key
+           WHERE profile = ? ORDER BY updated DESC""", (profile,),
     ).fetchall()
     action = db.execute("SELECT token FROM last_action WHERE profile = ?", (profile,)).fetchone()
     return {
         "entries": [
-            {"title": Title.model_validate_json(row["title"]).model_dump(), "status": row["status"], "loved": bool(row["loved"]),
+            {"title": _with_metadata(row).model_dump(), "status": row["status"], "loved": bool(row["loved"]),
              "tonight": bool(row["tonight"])}
             for row in rows if row["status"] or row["tonight"]
         ],
@@ -53,9 +65,68 @@ def _state(db, profile):
     }
 
 
+def _with_metadata(row):
+    title = Title.model_validate_json(row["title"])
+    if not row["metadata"]:
+        return title
+    data = json.loads(row["metadata"])
+    updates = {}
+    if title.vote_count is None or (title.vote_count > 0 and title.vote_average is None):
+        updates.update(vote_average=data["vote_average"], vote_count=data["vote_count"])
+    if not title.genres:
+        updates["genres"] = data["genres"]
+    return title.model_copy(update=updates)
+
+
 def state(profile):
     with connection() as db:
         return _state(db, profile)
+
+
+def _missing_metadata(db, profile):
+    return db.execute("""
+        SELECT titles.key FROM titles
+        LEFT JOIN title_metadata ON title_metadata.key = titles.key
+        WHERE profile = ? AND status IS NOT NULL
+          AND (json_extract(title, '$.vote_count') IS NULL OR (
+              json_extract(title, '$.vote_count') > 0 AND json_extract(title, '$.vote_average') IS NULL
+          ))
+          AND (title_metadata.key IS NULL OR retry_after <= ?)
+        ORDER BY updated DESC LIMIT ?
+    """, (profile, int(time()), METADATA_BATCH + 1)).fetchall()
+
+
+def _fetch_metadata(key):
+    kind, title_id = key.split(":")
+    try:
+        details = tmdb_get(f"{kind}/{title_id}")
+        count = details.get("vote_count")
+        score = details.get("vote_average")
+        if isinstance(count, int) and count >= 0 and (
+            count == 0 or isinstance(score, (int, float)) and 0 <= score <= 10
+        ):
+            # Cache successful lookups, including zero votes, independently of watch history.
+            data = {
+                "vote_count": count, "vote_average": score if count else None,
+                "genres": [genre["id"] for genre in (details.get("genres") or [])],
+            }
+            return key, json.dumps(data), None if count else int(time()) + 86400
+    except HTTPException:
+        pass
+    return key, None, int(time()) + 300
+
+
+def enrich_metadata(profile):
+    # Serialize batches across tabs/profiles. Never hold SQLite open while waiting for TMDB.
+    with _metadata_lock:
+        with connection() as db:
+            missing = _missing_metadata(db, profile)
+        if missing:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                results = list(pool.map(_fetch_metadata, (row["key"] for row in missing[:METADATA_BATCH])))
+            with connection(write=True) as db:
+                db.executemany("INSERT OR REPLACE INTO title_metadata VALUES (?, ?, ?)", results)
+        return {"entries": state(profile)["entries"], "more": len(missing) > METADATA_BATCH}
 
 
 def _store(db, row):

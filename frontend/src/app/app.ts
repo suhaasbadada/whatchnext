@@ -48,6 +48,8 @@ export class App {
   protected readonly library = signal<Library>({ entries: [], excluded: [], undo: null });
   protected readonly ready = signal(false);
   protected readonly loadError = signal('');
+  protected readonly metadataBusy = signal(false);
+  protected readonly moreMetadata = signal(false);
   protected readonly editing = signal(false);
   protected readonly notice = signal('');
   protected readonly editError = signal('');
@@ -106,6 +108,7 @@ export class App {
     try {
       this.library.set(await firstValueFrom(this.api.state()));
       this.ready.set(true);
+      if (this.panel() === 'library') void this.loadLibraryMetadata();
       void this.loadDeck();
       void this.loadProviders();
     } catch (error) {
@@ -116,6 +119,46 @@ export class App {
   protected setPanel(panel: Panel) {
     this.panel.set(panel);
     this.searchOpen.set(false);
+    if (panel === 'library') void this.loadLibraryMetadata();
+  }
+
+  protected async loadLibraryMetadata() {
+    if (!this.ready() || this.metadataBusy() || !this.library().entries.some(({ title, status }) =>
+      status && (title.vote_count == null || (title.vote_count > 0 && title.vote_average == null)),
+    )) return;
+    this.metadataBusy.set(true);
+    this.moreMetadata.set(false);
+    try {
+      for (let batch = 0; batch < 3 && this.panel() === 'library'; batch++) {
+        const { entries, more } = await firstValueFrom(this.api.enrichLibrary());
+        const metadata = new Map(entries.map(({ title }) => [titleKey(title), title]));
+        this.library.update(library => ({
+          ...library,
+          entries: library.entries.map(entry => {
+            const current = entry.title;
+            const fresh = metadata.get(titleKey(current));
+            if (!fresh) return entry;
+            const hasRating = current.vote_count != null &&
+              (current.vote_count === 0 || current.vote_average != null);
+            return {
+              ...entry,
+              title: {
+                ...current,
+                vote_average: hasRating ? current.vote_average : fresh.vote_average,
+                vote_count: hasRating ? current.vote_count : fresh.vote_count,
+                genre_names: current.genre_names?.length ? current.genre_names : fresh.genre_names,
+              },
+            };
+          }),
+        }));
+        this.moreMetadata.set(more);
+        if (!more) break;
+      }
+    } catch {
+      this.moreMetadata.set(true);
+    } finally {
+      this.metadataBusy.set(false);
+    }
   }
 
   protected search(query = this.query()) {

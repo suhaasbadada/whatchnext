@@ -101,6 +101,7 @@ select option { background: #211b29; color: var(--cream); }
 .genre-chips li { padding: 3px 7px; border: 1px solid #8c7489; border-radius: 99px; background: #251f2e; color: var(--cream); font-size: .74rem; }
 .metadata-compact .community-score { margin: 5px 0; padding: 3px 5px; font-size: .72rem; }
 .metadata-compact .genre-chips li { font-size: .67rem; }
+.metadata-progress { margin: 0 0 10px; color: var(--muted); font-size: .8rem; }
 .synopsis { max-width: 59ch; max-height: 6.2em; overflow: auto; margin: 12px 0; color: #f2e7e8; line-height: 1.49; font-size: .94rem; }
 .reason { display: inline-block; margin: 5px 0 0; padding: 5px 8px; border-left: 2px solid var(--accent); color: var(--cream); background: #211a25d9; font-size: .79rem; }
 .reason span { color: var(--accent); margin-right: 3px; }
