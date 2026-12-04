@@ -55,6 +55,41 @@ class LocalLibraryTest(unittest.TestCase):
             with library.connection() as db:
                 self.assertEqual(json.loads(db.execute("SELECT title FROM titles").fetchone()[0]), legacy)
 
+    def test_saved_duplicate_stays_out_of_deck_until_removed_and_undo_excludes_it_again(self):
+        saved = {**title(1), "name": "Tróy", "year": "2004", "poster": "/same.jpg"}
+        duplicate = {"id": 2, "media_type": "movie", "title": "Troy", "release_date": "2004-05-20",
+                     "poster_path": "/same.jpg"}
+        upstream = {"total_pages": 1, "results": [duplicate]}
+        with patch.object(recommendations, "tmdb_get", return_value=upstream), self.client() as client:
+            client.get("/api/state")
+            action = client.post("/api/actions", json={"title": saved, "choice": "watchlist"})
+            self.assertEqual(action.headers["cache-control"], "private, no-store")
+            self.assertEqual(client.get("/api/state").headers["vary"], "Cookie")
+            deck = client.get("/api/showing?region=US")
+            self.assertEqual(deck.headers["cache-control"], "private, no-store")
+            self.assertEqual(deck.json()["items"], [])
+            with self.client() as other:
+                self.assertEqual(other.get("/api/showing?region=US").json()["items"][0]["title"]["id"], 2)
+            removed = client.post("/api/actions", json={"title": saved, "choice": "remove"}).json()
+            self.assertEqual(client.get("/api/showing?region=US").json()["items"][0]["title"]["id"], 2)
+            client.post("/api/undo", json={"token": removed["undo"]}).raise_for_status()
+            self.assertEqual(client.get("/api/showing?region=US").json()["items"], [])
+
+    def test_deck_response_rechecks_library_after_upstream_fetch(self):
+        with self.client() as client:
+            client.get("/api/state")
+            with self.client(dict(client.cookies)) as tab:
+                def upstream(_path, **_params):
+                    tab.post("/api/actions", json={"title": title(123), "choice": "watched"}).raise_for_status()
+                    return {"total_pages": 1, "results": [
+                        {"id": 123, "media_type": "movie", "title": "Pending title"},
+                        {"id": 456, "media_type": "movie", "title": "Other title"},
+                    ]}
+
+                with patch.object(recommendations, "tmdb_get", side_effect=upstream):
+                    deck = client.get("/api/showing?region=US").json()
+        self.assertEqual([item["title"]["id"] for item in deck["items"]], [456])
+
     def test_movie_and_tv_results_use_upstream_votes_and_known_genres(self):
         movie = catalog.convert({
             "id": 1, "title": "Movie", "genre_ids": [28, 999999, 28],

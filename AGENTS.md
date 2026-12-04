@@ -9,6 +9,7 @@ WhatchNext is a private, loopback-only movie and TV app. Keep changes focused an
 - `backend/app/provider.py`: the only outbound TMDB and Telugu Wikipedia request boundary. `catalog_cache.py` handles persistent caching and concurrent request coalescing.
 - `backend/app/library.py`: per-profile SQLite edits, Undo, and background-friendly legacy rating batches. Its `title_metadata` table is a local projection for the library, independent of provider response caching. Do not rewrite saved titles or Undo snapshots to fill ratings.
 - `backend/app/recommendations.py`: bounded discovery from trending and taste-targeted sources; `taste.py` models library signals, ranks for quality and affinity, and diversifies the slate. Keep provider filters on all filtered sources; only base feeds drive pagination.
+- `backend/app/title_identity.py`: conservative deck-only duplicate matching. Exact media kind and TMDB ID always win; aliases need a matching name, year, and independent release, poster, or synopsis evidence. Library rows and Undo are never merged. Profile-specific state and deck responses are private and non-cacheable, and open tabs invalidate their local library state after edits.
 - `frontend/src/app/features/`: Quick Log, Now Showing, and My Library/Tonight each own their own view and interactions. `cinema-state.ts` owns cross-feature state and mutations, `cinema-api.ts` is the typed HTTP client, and `title-metadata.ts` renders shared rating and genre labels. `frontend/src/styles.css` holds the shared visual design and responsive rules.
 
 ## Run and verify

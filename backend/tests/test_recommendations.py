@@ -134,3 +134,22 @@ class RecommendationTest(unittest.TestCase):
         with patch.object(recommendations, "tmdb_get", side_effect=HTTPException(503)):
             with self.assertRaises(HTTPException):
                 recommendations.showing(history, "US", None, 1)
+
+    def test_high_confidence_aliases_are_excluded_without_hiding_remakes_or_unrelated_titles(self):
+        saved = entry(4, "Léon: The Professional", [80], status="watching")
+        saved["title"].update(year="1994", original="Léon", poster="/leon.jpg")
+        saved_show = entry(5, "The Office", [35], status="watchlist", tonight=True, kind="tv")
+        watched_show = entry(6, "Watched", [35], kind="tv")
+        history = {"entries": [saved, saved_show, watched_show], "excluded": ["movie:7"]}
+        same_year = row(42, "Léon", [80], year="1994")
+        results = [
+            {**same_year, "id": 41, "title": "Leon — The Professional", "poster_path": "/leon.jpg"},
+            {**same_year, "poster_path": "/unrelated.jpg"},
+            {**row(43, "Léon", [80], year="2020"), "poster_path": "/leon.jpg"},
+            {**row(44, "Léon", [80], kind="tv", year="1994"), "poster_path": "/leon.jpg"},
+            row(5, "The Office", [35], kind="tv"), row(6, "Watched", [35], kind="tv"),
+            row(7, "Passed", [18]), row(5, "Different Movie", [18]),
+        ]
+        with patch.object(recommendations, "tmdb_get", return_value=envelope(results)):
+            picks = recommendations.showing(history, "US", None, 1)["items"]
+        self.assertEqual({pick["title"].key for pick in picks}, {"movie:42", "movie:43", "tv:44", "movie:5"})

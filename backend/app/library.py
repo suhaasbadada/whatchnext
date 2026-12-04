@@ -54,13 +54,15 @@ def _state(db, profile):
            WHERE profile = ? ORDER BY updated DESC""", (profile,),
     ).fetchall()
     action = db.execute("SELECT token FROM last_action WHERE profile = ?", (profile,)).fetchone()
+    titles = [(row, _with_metadata(row)) for row in rows]
     return {
         "entries": [
-            {"title": _with_metadata(row).model_dump(), "status": row["status"], "loved": bool(row["loved"]),
+            {"title": title.model_dump(), "status": row["status"], "loved": bool(row["loved"]),
              "tonight": bool(row["tonight"])}
-            for row in rows if row["status"] or row["tonight"]
+            for row, title in titles if row["status"] or row["tonight"]
         ],
         "excluded": [row["key"] for row in rows],
+        "excluded_equivalents": sorted({key for _, title in titles for key in title.equivalence_keys}),
         "undo": action["token"] if action else None,
     }
 
@@ -176,7 +178,8 @@ def apply(profile, action):
         if original_flags == tuple(row[field] for field in ("status", "loved", "passed", "tonight")):
             return _state(db, profile)
         updated = db.execute("SELECT coalesce(max(updated), 0) + 1 FROM titles WHERE profile = ?", (profile,)).fetchone()[0]
-        row.update(profile=profile, key=title.key, title=title.model_dump_json(exclude={"genre_names"}), updated=updated)
+        row.update(profile=profile, key=title.key,
+                   title=title.model_dump_json(exclude={"genre_names", "equivalence_keys"}), updated=updated)
         _save_or_delete(db, row)
         db.execute(
             "INSERT OR REPLACE INTO last_action VALUES (?, ?, ?, ?)",

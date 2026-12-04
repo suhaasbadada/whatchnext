@@ -14,6 +14,18 @@ from .taste import Candidate, history_seeds, rank, source_seeds
 DECK_SIZE = 6
 
 
+def deck_exclusion(library):
+    ids = set(library["excluded"])
+    equivalents = set(library.get("excluded_equivalents", ()))
+    # Each visible library status, including Tonight, is ineligible regardless of taste weight.
+    for entry in library["entries"]:
+        title = entry["title"]
+        ids.add(f"{title['type']}:{title['id']}")
+        if "excluded_equivalents" not in library:
+            equivalents.update(Title.model_validate(title).equivalence_keys)
+    return lambda title: title.key in ids or not equivalents.isdisjoint(title.equivalence_keys)
+
+
 @dataclass(frozen=True)
 class Source:
     endpoint: str
@@ -55,7 +67,7 @@ def sources(seeds, region, provider, page):
 
 def showing(library, region, provider, page):
     seeds = history_seeds(library["entries"])
-    excluded = set(library["excluded"]) | {seed.title.key for seed in seeds}
+    excluded = deck_exclusion(library)
     feeds = sources(seeds, region, provider, page)
     candidates: dict[str, Candidate] = {}
     last_page = page
@@ -80,7 +92,7 @@ def showing(library, region, provider, page):
                 if release and release > today:
                     continue
                 title = convert(raw, feed.kind)
-                if not title or title.key in excluded:
+                if not title or excluded(title):
                     continue
                 candidate = candidates.setdefault(title.key, Candidate(title, feed.label))
                 candidate.prominence = max(candidate.prominence, 1 / (1 + index / 8))
@@ -90,8 +102,15 @@ def showing(library, region, provider, page):
     if not baseline_available and not candidates and failure:
         raise failure
 
-    picks = rank(candidates.values(), seeds, DECK_SIZE)
+    distinct = []
+    identities = set()
+    for candidate in candidates.values():
+        keys = candidate.title.equivalence_keys
+        if identities.isdisjoint(keys):
+            distinct.append(candidate)
+            identities.update(keys)
+    picks = rank(distinct, seeds, DECK_SIZE)
     return {
         "items": picks,
-        "next_page": page if len(candidates) > DECK_SIZE else page + 1 if page < last_page else None,
+        "next_page": page if len(distinct) > DECK_SIZE else page + 1 if page < last_page else None,
     }
