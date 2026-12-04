@@ -5,6 +5,7 @@ import {
   Availability, Choice, CinemaApi, Deck, Library, MediaType, Pick, Provider, Status, Title,
   errorMessage, image, titleKey,
 } from './cinema-api';
+import { TitleMetadata } from './title-metadata';
 
 type Panel = 'showing' | 'library' | 'tonight';
 type LibraryFilter = Status | 'all';
@@ -18,6 +19,7 @@ const FEEDBACK: Record<Choice, string> = {
 
 @Component({
   selector: 'app-root',
+  imports: [TitleMetadata],
   templateUrl: './app.html',
   host: { '(window:keydown)': 'shortcuts($event)' },
 })

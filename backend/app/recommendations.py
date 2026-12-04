@@ -3,8 +3,8 @@ from datetime import date
 
 from fastapi import HTTPException
 
-from .catalog import GENRES, convert
-from .schemas import Title
+from .catalog import convert
+from .schemas import GENRES, Title
 from .tmdb import tmdb_get
 
 

@@ -9,14 +9,6 @@ from .schemas import Title
 from .tmdb import tmdb_get
 
 REGIONS = {"US": "United States", "IN": "India", "GB": "United Kingdom", "CA": "Canada", "AU": "Australia"}
-GENRES = {
-    28: "Action", 12: "Adventure", 16: "Animation", 35: "Comedy", 80: "Crime",
-    99: "Documentary", 18: "Drama", 10751: "Family", 14: "Fantasy", 36: "History",
-    27: "Horror", 10402: "Music", 9648: "Mystery", 10749: "Romance",
-    878: "Science fiction", 53: "Thriller", 10752: "War", 37: "Western",
-    10759: "Action & adventure", 10762: "Kids", 10763: "News", 10764: "Reality",
-    10765: "Sci-fi & fantasy", 10766: "Soap", 10767: "Talk", 10768: "War & politics",
-}
 
 
 def normalize(text):
@@ -49,6 +41,7 @@ def convert(raw, kind=None):
         poster=raw.get("poster_path"), backdrop=raw.get("backdrop_path"),
         overview=raw.get("overview") or "", genres=raw.get("genre_ids") or [],
         language=raw.get("original_language") or "",
+        vote_average=raw.get("vote_average"), vote_count=raw.get("vote_count"),
     )
 
 

@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -34,6 +35,32 @@ class LocalLibraryTest(unittest.TestCase):
             self.assertEqual(client.post("/api/undo", json={"token": first["undo"]}).json()["entries"], [])
         with self.client() as other:
             self.assertNotEqual(other.get("/api/state").cookies.get("whatchnext_profile"), cookie)
+
+    def test_legacy_library_metadata_is_read_without_rewriting_saved_titles(self):
+        legacy = {**title(1), "genres": [10770, 999999]}
+        with self.client() as client:
+            client.get("/api/state")
+            profile = client.cookies.get("whatchnext_profile")
+            with library.connection(write=True) as db:
+                db.execute("INSERT INTO titles VALUES (?, ?, ?, 'watched', 1, 0, 0, 1)",
+                           (profile, "movie:1", json.dumps(legacy)))
+            entry = client.get("/api/state").json()["entries"][0]
+            self.assertEqual(entry["title"]["genre_names"], ["TV movie"])
+            self.assertIsNone(entry["title"]["vote_average"])
+            self.assertIsNone(entry["title"]["vote_count"])
+            self.assertTrue(entry["loved"])
+            with library.connection() as db:
+                self.assertEqual(json.loads(db.execute("SELECT title FROM titles").fetchone()[0]), legacy)
+
+    def test_movie_and_tv_results_use_upstream_votes_and_known_genres(self):
+        movie = catalog.convert({
+            "id": 1, "title": "Movie", "genre_ids": [28, 999999, 28],
+            "vote_average": 7.84, "vote_count": 1234,
+        }, "movie")
+        series = catalog.convert({"id": 2, "name": "Series", "genre_ids": [10765, 10768]}, "tv")
+        self.assertEqual((movie.vote_average, movie.vote_count, movie.genre_names), (7.84, 1234, ["Action"]))
+        self.assertEqual(series.genre_names, ["Sci-fi & fantasy", "War & politics"])
+        self.assertIsNone(series.vote_count)
 
     def test_three_saved_picks_and_undo_restore_previous_status(self):
         with self.client() as client:
