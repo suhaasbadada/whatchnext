@@ -27,6 +27,15 @@ export class LibraryView {
   protected readonly watchedCount = computed(() =>
     this.state.library().entries.filter(entry => entry.status === 'watched').length,
   );
+  protected readonly counts = computed(() => {
+    const counts = { all: 0, watched: 0, watching: 0, watchlist: 0 };
+    for (const entry of this.state.library().entries) {
+      if (!entry.status) continue;
+      counts.all++;
+      counts[entry.status]++;
+    }
+    return counts;
+  });
   protected readonly metadataBusy = signal(false);
   protected readonly moreMetadata = signal(false);
 

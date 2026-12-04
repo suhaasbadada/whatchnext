@@ -4,6 +4,8 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from threading import Lock
+from time import monotonic, sleep
 
 import requests
 from fastapi import HTTPException
@@ -15,6 +17,8 @@ cache = CatalogCache(CATALOG_CACHE)
 MINUTE = 60
 HOUR = 60 * MINUTE
 DAY = 24 * HOUR
+_open_library_slot = Lock()
+_open_library_next_request = 0.0
 
 
 def tmdb_policy(endpoint: str) -> CachePolicy:
@@ -108,3 +112,30 @@ def telugu_wiki(query: str) -> Payload:
         "https://te.wikipedia.org/w/api.php", params,
         {"User-Agent": "WhatchNext/0.1 (github.com/suhaasbadada/whatchnext)"},
     ))
+
+
+def open_library_search(**terms) -> Payload:
+    params = _params({**terms, "limit": 12, "fields": "key,title,author_name,first_publish_year,cover_i"})
+
+    def fetch():
+        global _open_library_next_request
+        if not _open_library_slot.acquire(timeout=2):
+            raise UpstreamError("The book catalog is busy. Try again shortly.")
+        try:
+            sleep(max(0, _open_library_next_request - monotonic()))
+            _open_library_next_request = monotonic() + 1
+            body = _get("https://openlibrary.org/search.json", params, {
+                "User-Agent": "WhatchNext/1.0 (https://github.com/suhaasbadada/whatchnext)",
+            })
+            if not isinstance(body.get("docs"), list):
+                raise UpstreamError("The book catalog returned an invalid response.", temporary=True)
+            return body
+        finally:
+            _open_library_slot.release()
+
+    try:
+        return cache.get("openlibrary", "search.json", {k: v.casefold() for k, v in params.items()},
+                         CachePolicy(6 * HOUR, 3 * DAY), fetch)
+    except UpstreamError as error:
+        headers = {"Retry-After": str(error.retry_after)} if error.retry_after else None
+        raise HTTPException(503, "Open Library is temporarily unavailable. Try again shortly.", headers=headers) from None

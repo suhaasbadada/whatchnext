@@ -1,0 +1,108 @@
+<section aria-labelledby="books-title">
+  <div class="section-header books-heading">
+    <div><span class="eyebrow"><span class="number">05</span> THE READING ROOM</span><h1 id="books-title">Between <em>covers.</em></h1></div>
+    <span class="section-stat">{{ counts().read }} BOOKS READ</span>
+  </div>
+  <section class="book-finder" aria-label="Find books" (keydown.escape)="dismiss($event)">
+    <div>
+      <h2>Find a book</h2>
+      <p class="quiet">Search by title, author, or ISBN.</p>
+    </div>
+    <div class="search-bar book-search">
+      <div class="query-field">
+        <input #bookQuery type="search" maxlength="160" autocomplete="off" placeholder="Title, author, or ISBN…"
+          aria-label="Search books by title, author, or ISBN" [attr.aria-controls]="showResults() ? 'book-results' : null"
+          [value]="query()" (input)="search(bookQuery.value)" (focus)="showResults.set(!!query().trim())"
+          (keydown)="onSearchKey($event)">
+        <kbd title="Focus book search">/</kbd>
+      </div>
+    </div>
+    @if (showResults()) {
+      <div class="book-results" id="book-results">
+        <div class="results-header"><span class="eyebrow">OPEN LIBRARY RESULTS</span><button type="button" class="text-button" (click)="dismiss()">Close ×</button></div>
+        @if (searching()) {
+          <p class="result-message" role="status">Searching Open Library…</p>
+        } @else if (searchError()) {
+          <div class="result-message"><span role="alert">{{ searchError() }}</span> <button type="button" class="text-button" (click)="search()">Retry</button></div>
+        } @else {
+          @if (results().length) {
+            <p class="result-message key-hint"><kbd>↑</kbd> <kbd>↓</kbd> select · <kbd>Enter</kbd> read · <kbd>Shift</kbd> + <kbd>Enter</kbd> want to read</p>
+          }
+          <ul class="results-list book-result-list">
+            @for (book of results(); track book.id; let index = $index) {
+              <li class="result book-result" [id]="'book-result-' + index" [class.selected]="selected() === index" [attr.aria-current]="selected() === index ? 'true' : null">
+                <app-book-cover [cover]="book.cover" />
+                <div class="result-title">
+                  <strong>{{ book.title }}</strong>
+                  <small>{{ book.authors.join(', ') || 'Author unlisted' }} @if (book.year) { · {{ book.year }} }</small>
+                  @if (statusByBook().get(book.id); as status) { <small><span>{{ labels[status] }}</span></small> }
+                </div>
+                <div class="result-actions">
+                  <button type="button" class="button small primary" [disabled]="editing() || !loaded()"
+                    [attr.aria-label]="'Want to read ' + book.title" (click)="edit(book, 'to_read')">+ Want to read</button>
+                  <button type="button" class="button small" [disabled]="editing() || !loaded()"
+                    [attr.aria-label]="'Mark ' + book.title + ' read'" (click)="edit(book, 'read')">✓ Read</button>
+                </div>
+              </li>
+            } @empty { <li class="result-message">No works found. Try a shorter title, author name, or another ISBN.</li> }
+          </ul>
+        }
+      </div>
+    }
+  </section>
+  <span class="reading-notice" role="status">{{ notice() }}</span>
+  @if (editError()) { <p class="form-error" role="alert">{{ editError() }}</p> }
+  <section aria-labelledby="reading-shelves">
+    <div class="archive-heading"><h2 id="reading-shelves">My reading shelf</h2><span class="section-stat">{{ entries().length }} TITLES</span></div>
+    <div class="library-filters" aria-label="Filter reading shelf">
+      <button type="button" class="button small" [attr.aria-pressed]="filter() === 'all'" (click)="filter.set('all')">All</button>
+      @for (status of shelves; track status) {
+        <button type="button" class="button small" [attr.aria-pressed]="filter() === status" (click)="filter.set(status)">{{ labels[status] }} <span class="filter-count">{{ counts()[status] }}</span></button>
+      }
+    </div>
+    @if (shelfError()) {
+      <div class="empty"><p role="alert">{{ shelfError() }}</p><button type="button" class="button" (click)="loadShelf()">Retry</button></div>
+    } @else if (!loaded()) {
+      <p class="quiet" role="status">Opening your reading shelf…</p>
+    } @else {
+      <div class="shelf">
+        @for (entry of filtered(); track entry.book.id) {
+          <article class="shelf-card book-card">
+            <app-book-cover [cover]="entry.book.cover" />
+            <div class="shelf-copy">
+              <h3>{{ entry.book.title }}</h3>
+              <small>{{ entry.book.authors.join(', ') || 'Author unlisted' }} @if (entry.book.year) { · {{ entry.book.year }} }</small>
+              <select [attr.aria-label]="'Reading status for ' + entry.book.title" [value]="entry.status"
+                [disabled]="editing()" (change)="changeStatus(entry.book, $any($event.target))">
+                @for (status of shelves; track status) { <option [value]="status">{{ labels[status] }}</option> }
+              </select>
+            </div>
+            <details class="shelf-menu">
+              <summary [attr.aria-label]="'More actions for ' + entry.book.title">⋯</summary>
+              <button type="button" class="text-button neutral" [disabled]="editing()" (click)="edit(entry.book, 'remove')">Remove from shelf</button>
+            </details>
+          </article>
+        } @empty {
+          <div class="empty"><p>{{ filter() === 'all' ? 'Search above to start your reading shelf.' : 'There are no books on this shelf yet.' }}</p></div>
+        }
+      </div>
+    }
+  </section>
+  <section class="next-read" aria-labelledby="next-read-title">
+    <div><span class="eyebrow">ANOTHER CHAPTER</span><h2 id="next-read-title">Next Read</h2><p class="quiet">Find another book by an author you’re reading or have read.</p></div>
+    <button type="button" class="button" [disabled]="nextBusy() || !loaded()" (click)="findNext()">{{ nextBusy() ? 'Looking…' : 'Find a next read' }}</button>
+    @if (nextError()) { <p class="form-error" role="alert">{{ nextError() }}</p> }
+    @if (nextRead(); as next) {
+      @if (next.author) {
+        <div class="next-read-books">
+          @for (book of next.books; track book.id) {
+            <article class="shelf-card book-card">
+              <app-book-cover [cover]="book.cover" />
+              <div class="shelf-copy"><h3>{{ book.title }}</h3><small>More by {{ next.author }}</small><button type="button" class="text-button" [disabled]="editing()" (click)="edit(book, 'to_read')">+ Want to read</button></div>
+            </article>
+          } @empty { <p class="quiet">No more books by {{ next.author }} were found in the current results.</p> }
+        </div>
+      } @else { <p class="quiet">Mark a book Reading or Read to get a suggestion.</p> }
+    }
+  </section>
+</section>

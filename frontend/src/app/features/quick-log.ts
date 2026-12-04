@@ -9,10 +9,11 @@ import { TitleMetadata } from '../title-metadata';
   selector: 'app-quick-log',
   imports: [TitleMetadata],
   templateUrl: './quick-log.html',
-  host: { '(window:keydown)': 'shortcut($event)' },
+  host: { '(window:keydown)': 'shortcut($event)', '(document:pointerdown)': 'dismissOutside($event)' },
 })
 export class QuickLog {
   private readonly api = inject(CinemaApi);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
   private readonly requests = new Subject<string>();
   protected readonly state = inject(CinemaState);
@@ -23,7 +24,7 @@ export class QuickLog {
   protected readonly kind = signal<MediaType | ''>('');
   protected readonly year = signal('');
   protected readonly results = signal<Title[]>([]);
-  protected readonly selected = signal(0);
+  protected readonly selected = signal<number | null>(null);
   protected readonly searching = signal(false);
   protected readonly searchError = signal('');
 
@@ -47,7 +48,7 @@ export class QuickLog {
   protected search(query = this.query()) {
     this.query.set(query);
     this.results.set([]);
-    this.selected.set(0);
+    this.selected.set(null);
     const year = this.year();
     const invalidYear = !!year && (!/^\d{4}$/.test(year) || +year < 1800 || +year > 2099);
     this.searchError.set(invalidYear ? 'Enter a four-digit year, 1800–2099.' : '');
@@ -69,34 +70,53 @@ export class QuickLog {
 
   protected searchKey(event: KeyboardEvent) {
     const titles = this.results();
-    if (event.key === 'Escape') {
-      this.state.searchOpen.set(false);
-    } else if (titles.length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+    if (!event.isComposing && titles.length && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
       event.preventDefault();
       this.state.searchOpen.set(true);
       if (event.key === 'Enter') {
-        void this.quickLog(titles[this.selected()], event.shiftKey ? 'watchlist' : 'watched');
+        void this.quickLog(titles[this.selected() ?? 0], event.shiftKey ? 'watchlist' : 'watched');
       } else {
-        this.selected.update(index => (index + (event.key === 'ArrowDown' ? 1 : -1) + titles.length) % titles.length);
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        this.selected.update(index => ((index ?? (direction > 0 ? -1 : 0)) + direction + titles.length) % titles.length);
         document.getElementById(`result-${this.selected()}`)?.scrollIntoView({ block: 'nearest' });
       }
     }
   }
 
-  protected async quickLog(title: Title, status: Status) {
+  protected async quickLog(title: Title, status: Status, activation?: MouseEvent) {
     if (await this.state.act(title, status)) {
       const input = this.searchInput()?.nativeElement;
-      if (input && (document.activeElement === input || matchMedia('(pointer: fine)').matches)) {
+      if (input && activation?.detail === 0 && this.state.panel() !== 'books' &&
+          (document.activeElement === document.body || document.activeElement === activation.target)) {
         input.focus({ preventScroll: true });
-        input.select();
       }
+      if (input && document.activeElement === input) input.select();
     }
   }
 
   protected shortcut(event: KeyboardEvent) {
-    if (event.key === '/' && acceptsShortcut(event)) {
+    if (this.state.panel() !== 'books' && event.key === '/' && acceptsShortcut(event)) {
       event.preventDefault();
       this.searchInput()?.nativeElement.focus();
+    }
+  }
+
+  protected keepSearchFocus(event: PointerEvent) {
+    if (event.pointerType === 'mouse' && document.activeElement === this.searchInput()?.nativeElement) {
+      event.preventDefault();
+    }
+  }
+
+  protected dismiss(event?: Event) {
+    if (!this.state.searchOpen()) return;
+    event?.preventDefault();
+    this.searchInput()?.nativeElement.focus({ preventScroll: true });
+    this.state.searchOpen.set(false);
+  }
+
+  protected dismissOutside(event: PointerEvent) {
+    if (event.target instanceof Node && !this.element.nativeElement.contains(event.target)) {
+      this.state.searchOpen.set(false);
     }
   }
 }
