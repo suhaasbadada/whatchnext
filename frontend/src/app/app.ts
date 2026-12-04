@@ -8,7 +8,8 @@ import {
 
 type Panel = 'showing' | 'library' | 'tonight';
 type LibraryFilter = Status | 'all';
-const SHORTCUTS = { ArrowLeft: 'skip', ArrowRight: 'save', ArrowUp: 'tonight' } as const;
+const SHORTCUTS = { ArrowLeft: 'skip', ArrowRight: 'save', ArrowUp: 'tonight', ArrowDown: 'watched' } as const;
+type DeckChoice = (typeof SHORTCUTS)[keyof typeof SHORTCUTS];
 const FEEDBACK: Record<Choice, string> = {
   watched: 'Marked watched', watching: 'Moved to watching', watchlist: 'Added to watchlist',
   love: 'Updated Loved it', remove: 'Removed from library', skip: 'Skipped',
@@ -29,7 +30,7 @@ export class App {
   private providerRequest = 0;
   private availabilityRequest = 0;
   private nextPage: number | null = 1;
-  private lastPick: { pick: Pick; token: string } | null = null;
+  private lastPick: { pick: Pick; token: string; region: string; provider: string } | null = null;
   private gesture: { x: number; y: number; id: number } | null = null;
 
   protected readonly image = image;
@@ -176,10 +177,12 @@ export class App {
     this.editError.set('');
     try {
       const previousToken = this.library().undo;
+      const region = this.region();
+      const provider = this.provider();
       const library = await firstValueFrom(this.api.act(title, choice));
       this.library.set(library);
       if (library.undo !== previousToken) {
-        this.lastPick = pick && library.undo ? { pick, token: library.undo } : null;
+        this.lastPick = pick && library.undo ? { pick, token: library.undo, region, provider } : null;
       }
       this.notice.set(`${FEEDBACK[choice]} · ${title.name}`);
       const oldTitle = this.current()?.title;
@@ -204,7 +207,8 @@ export class App {
       this.library.set(await firstValueFrom(this.api.undo(token)));
       this.notice.set('Last change undone');
       this.closeAvailability();
-      if (this.lastPick?.token === token && !this.provider()) {
+      if (this.lastPick?.token === token &&
+          this.lastPick.region === this.region() && this.lastPick.provider === this.provider()) {
         const pick = this.lastPick.pick;
         this.deck.update(items => [pick, ...items.filter(item => titleKey(item.title) !== titleKey(pick.title))]);
         this.announceDeckReady();
@@ -308,15 +312,15 @@ export class App {
     this.availabilityError.set('');
   }
 
-  protected decide(choice: 'skip' | 'save' | 'tonight') {
+  protected decide(choice: DeckChoice) {
     const pick = this.current();
     if (pick) void this.act(pick.title, choice, pick);
   }
 
   protected shortcuts(event: KeyboardEvent) {
-    const target = event.target as HTMLElement | null;
+    const target = event.target;
     if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
-        target?.closest('input, select, textarea, [contenteditable], a')) return;
+        (target instanceof Element && target.closest('input, select, textarea, [contenteditable], a'))) return;
     if (event.key === '/') {
       event.preventDefault();
       this.searchInput()?.nativeElement.focus();

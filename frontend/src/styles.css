@@ -102,7 +102,7 @@ select option { background: #211b29; color: var(--cream); }
 .poster-placeholder { height: 100%; display: grid; place-content: center; text-align: center; gap: 10px; padding: 9px; background: #34283e; }
 .poster-placeholder span { font-size: 1.7rem; color: var(--accent); }
 .poster-tag { position: absolute; right: 0; bottom: 10px; font: 800 8px/1.2 ui-monospace, monospace; letter-spacing: .08em; padding: 4px; color: var(--accent-ink); background: var(--accent); pointer-events: none; }
-.feature-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 40px; border-top: 1px solid #a68a9d55; background: #15121bdc; }
+.feature-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 40px; border-top: 1px solid #a68a9d55; background: #15121bdc; }
 .decision-buttons { display: flex; align-items: stretch; gap: 8px; }
 .button { border: 1px solid #695a71; border-radius: 6px; padding: 9px 13px; background: #27202d; font-weight: 720; font-size: .85rem; white-space: nowrap; }
 .button:hover { background: #3f3145; }
@@ -178,7 +178,8 @@ footer > div { display: flex; align-items: center; gap: 13px; flex-wrap: wrap; }
   .feature h3 { font-size: clamp(25px, 7vw, 36px); }
   .synopsis { font-size: .83rem; max-height: 7.6em; }
   .feature-actions { align-items: stretch; flex-direction: column; padding: 9px; }
-  .decision-buttons > button { flex: 1; padding-inline: 6px; min-height: 44px; }
+  .decision-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .decision-buttons .decision { padding-inline: 6px; min-height: 44px; white-space: normal; }
   .where { align-self: center; }
   .shelf { grid-template-columns: 1fr; }
 }

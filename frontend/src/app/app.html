@@ -134,6 +134,7 @@
               <button type="button" class="button decision" [disabled]="editing()" (click)="decide('skip')"><span aria-hidden="true">←</span> Skip</button>
               <button type="button" class="button decision primary" [disabled]="editing()" (click)="decide('tonight')"><span aria-hidden="true">↑</span> Watch tonight</button>
               <button type="button" class="button decision" [disabled]="editing()" (click)="decide('save')"><span aria-hidden="true">→</span> Save</button>
+              <button type="button" class="button decision" aria-keyshortcuts="ArrowDown" [disabled]="editing()" (click)="decide('watched')"><span aria-hidden="true">↓</span> Already watched</button>
             </div>
             <button type="button" class="text-button where" [attr.aria-expanded]="showingAvailability()" (click)="checkAvailability(pick.title)">Where to watch <span aria-hidden="true">↗</span></button>
           </div>
@@ -153,7 +154,7 @@
         }
         <div class="deck-caption">
           <span>{{ provider() ? 'Filtered to offers listed for this service.' : 'Streaming availability is separate from discovery.' }} Skip only hides a title.</span>
-          <span class="keyboard-hint"><kbd>←</kbd> Skip <kbd>↑</kbd> Tonight <kbd>→</kbd> Save</span>
+          <span class="keyboard-hint"><kbd>←</kbd> Skip <kbd>↑</kbd> Tonight <kbd>→</kbd> Save <kbd>↓</kbd> Watched</span>
           <span class="swipe-hint">Swipe the poster ← skip · ↑ tonight · → save</span>
         </div>
       } @else {
