@@ -14,6 +14,9 @@ export interface Title {
   poster: string | null;
   backdrop: string | null;
   overview: string;
+  genre_names?: string[];
+  vote_average?: number | null;
+  vote_count?: number | null;
 }
 
 export interface Entry {

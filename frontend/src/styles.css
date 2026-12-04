@@ -94,6 +94,13 @@ select option { background: #211b29; color: var(--cream); }
 .title-meta { font: 700 .72rem ui-monospace, monospace; letter-spacing: .14em; color: #ddd2dc; }
 .feature h3 { margin: 8px 0; font: 700 clamp(32px, 5.25vw, 70px)/.99 var(--serif); letter-spacing: -.054em; overflow-wrap: anywhere; text-wrap: balance; }
 .original { margin: 7px 0; color: var(--muted); }
+.community-score { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15em .42em; width: fit-content; margin-top: 11px; padding: 5px 8px; border: 1px solid #a47960; border-radius: 5px; background: #241b22; color: #e0d6db; font-size: .81rem; }
+.community-score strong { color: var(--cream); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.score-star { color: var(--accent); }
+.genre-chips { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 7px 0; padding: 0; }
+.genre-chips li { padding: 3px 7px; border: 1px solid #8c7489; border-radius: 99px; background: #251f2e; color: var(--cream); font-size: .74rem; }
+.metadata-compact .community-score { margin: 5px 0; padding: 3px 5px; font-size: .72rem; }
+.metadata-compact .genre-chips li { font-size: .67rem; }
 .synopsis { max-width: 59ch; max-height: 6.2em; overflow: auto; margin: 12px 0; color: #f2e7e8; line-height: 1.49; font-size: .94rem; }
 .reason { display: inline-block; margin: 5px 0 0; padding: 5px 8px; border-left: 2px solid var(--accent); color: var(--cream); background: #211a25d9; font-size: .79rem; }
 .reason span { color: var(--accent); margin-right: 3px; }

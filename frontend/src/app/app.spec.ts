@@ -32,8 +32,9 @@ describe('App', () => {
     const title = {
       id: 1, type: 'movie', name: 'First feature', original: '', year: '2000',
       poster: null, backdrop: null, overview: '',
+      vote_average: 7.84, vote_count: 1234, genre_names: ['Science fiction'],
     };
-    const next = { ...title, id: 2, name: 'Next feature' };
+    const next = { ...title, id: 2, name: 'Next feature', vote_average: 0, vote_count: 0 };
     const empty = { entries: [], excluded: [], undo: null };
     http.expectOne('/api/state').flush(empty);
     await Promise.resolve();
@@ -45,6 +46,8 @@ describe('App', () => {
     const page = fixture.nativeElement as HTMLElement;
     const button = page.querySelector<HTMLButtonElement>('[aria-keyshortcuts="ArrowDown"]');
     expect(button?.textContent).toContain('Already watched');
+    expect(page.querySelector('.community-score')?.textContent).toMatch(/TMDB community.*7\.8\/10.*1,234 votes/);
+    expect(page.querySelector('.genre-chips li')?.textContent).toBe('Science fiction');
 
     const down = () => new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
     page.querySelector('input[type=search]')!.dispatchEvent(down());
@@ -58,6 +61,8 @@ describe('App', () => {
     });
     await fixture.whenStable();
     expect(page.querySelector('.feature h3')?.textContent).toBe(next.name);
+    expect(page.querySelector('.community-score')).toBeNull();
+    expect(page.querySelector('.genre-chips li')?.textContent).toBe('Science fiction');
     page.querySelector<HTMLButtonElement>('.feedback button')!.click();
     const undo = http.expectOne('/api/undo');
     expect(undo.request.body).toEqual({ token: 'undo-watched' });

@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from .config import DATABASE
+from .schemas import Title
 
 
 def initialize():
@@ -43,7 +44,7 @@ def _state(db, profile):
     action = db.execute("SELECT token FROM last_action WHERE profile = ?", (profile,)).fetchone()
     return {
         "entries": [
-            {"title": json.loads(row["title"]), "status": row["status"], "loved": bool(row["loved"]),
+            {"title": Title.model_validate_json(row["title"]).model_dump(), "status": row["status"], "loved": bool(row["loved"]),
              "tonight": bool(row["tonight"])}
             for row in rows if row["status"] or row["tonight"]
         ],
@@ -104,7 +105,7 @@ def apply(profile, action):
         if original_flags == tuple(row[field] for field in ("status", "loved", "passed", "tonight")):
             return _state(db, profile)
         updated = db.execute("SELECT coalesce(max(updated), 0) + 1 FROM titles WHERE profile = ?", (profile,)).fetchone()[0]
-        row.update(profile=profile, key=title.key, title=title.model_dump_json(), updated=updated)
+        row.update(profile=profile, key=title.key, title=title.model_dump_json(exclude={"genre_names"}), updated=updated)
         _save_or_delete(db, row)
         db.execute(
             "INSERT OR REPLACE INTO last_action VALUES (?, ?, ?, ?)",

@@ -120,6 +120,7 @@
               <div class="title-meta">{{ pick.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ pick.title.year || 'YEAR UNLISTED' }}</div>
               <h3>{{ pick.title.name }}</h3>
               @if (pick.title.original && pick.title.original !== pick.title.name) { <p class="original">{{ pick.title.original }}</p> }
+              <app-title-metadata [title]="pick.title" />
               @if (pick.title.overview) { <p class="synopsis" tabindex="0">{{ pick.title.overview }}</p> }
               <p class="reason"><span aria-hidden="true">✦</span> {{ pick.reason }}</p>
             </div>
@@ -191,6 +192,7 @@
             <div class="shelf-copy">
               <small>{{ entry.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ entry.title.year || 'YEAR UNLISTED' }}</small>
               <h3>{{ entry.title.name }}</h3>
+              <app-title-metadata [title]="entry.title" [compact]="true" />
               <select [attr.aria-label]="'Status for ' + entry.title.name" [value]="entry.status" [disabled]="editing()" (change)="changeStatus(entry.title, $any($event.target))">
                 <option value="watched">Watched</option>
                 <option value="watching">Watching</option>
