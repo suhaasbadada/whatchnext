@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import catalog, library, provider, recommendations
+from . import books, catalog, library, provider, recommendations
 from .config import CATALOG_CACHE, DATABASE, WEB_ROOT
 from .schemas import Action, MediaType, Undo
 
@@ -16,6 +16,7 @@ async def lifespan(_app):
     if CATALOG_CACHE.resolve() == DATABASE.resolve():
         raise RuntimeError("WHATCHNEXT_CACHE must be separate from the library database.")
     library.initialize()
+    books.initialize()
     provider.cache.initialize()
     yield
 
@@ -97,6 +98,26 @@ def showing(user: Profile, region: Region, provider: Annotated[int | None, Query
 @app.get("/api/providers")
 def providers(region: Region):
     return catalog.providers(region)
+
+
+@app.get("/api/books/search")
+def search_books(q: Annotated[str, Query(min_length=1, max_length=160)]):
+    return books.search(q)
+
+
+@app.get("/api/books/shelf")
+def reading_shelf(user: Profile):
+    return books.shelf(user)
+
+
+@app.post("/api/books/shelf")
+def edit_shelf(change: books.BookEdit, user: Profile):
+    return books.edit(user, change)
+
+
+@app.get("/api/books/next")
+def next_read(user: Profile):
+    return books.next_read(user)
 
 
 @app.get("/api/availability/{kind}/{title_id}")

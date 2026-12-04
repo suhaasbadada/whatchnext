@@ -7,6 +7,7 @@ import { TitleMetadata } from '../title-metadata';
 
 const SHORTCUTS = { ArrowLeft: 'skip', ArrowRight: 'save', ArrowUp: 'tonight', ArrowDown: 'watched' } as const;
 type DeckChoice = (typeof SHORTCUTS)[keyof typeof SHORTCUTS];
+const CHOICE_LABELS = { skip: 'Skip', save: 'Save', tonight: 'Tonight', watched: 'Watched' };
 const REGIONS = { US: 'United States', IN: 'India', GB: 'United Kingdom', CA: 'Canada', AU: 'Australia' };
 type Region = keyof typeof REGIONS;
 
@@ -25,6 +26,13 @@ export class NowShowing {
 
   private readonly deck = signal<Pick[]>([]);
   protected readonly current = computed(() => this.deck()[0]);
+  protected readonly queued = computed(() => this.deck().at(1)?.title);
+  protected readonly key = titleKey;
+  protected readonly choiceLabels = CHOICE_LABELS;
+  protected readonly drag = signal({ x: 0, y: 0 });
+  protected readonly dragging = signal(false);
+  protected readonly leaving = signal(false);
+  protected readonly gestureChoice = signal<DeckChoice | null>(null);
   protected readonly deckBusy = signal(false);
   protected readonly deckError = signal('');
   protected readonly exhausted = signal(false);
@@ -41,7 +49,7 @@ export class NowShowing {
   private availabilityRequest = 0;
   private nextPage: number | null = 1;
   private lastPick: { pick: Pick; token: string; region: Region; provider: string } | null = null;
-  private gesture: { x: number; y: number; id: number } | null = null;
+  private gesture: { x: number; y: number; id: number; threshold: number; pick: Pick } | null = null;
 
   constructor() {
     effect(() => {
@@ -60,7 +68,10 @@ export class NowShowing {
       const previous = this.current();
       const blocked = deckExclusion(this.state.library());
       this.deck.update(items => items.filter(item => !blocked(item.title)));
-      if (this.current() !== previous) this.closeAvailability();
+      if (this.current() !== previous) {
+        this.cancelGesture();
+        this.closeAvailability();
+      }
       if (change.kind === 'sync' ? change.refreshDeck : change.choice !== 'skip') this.refreshNextBatch();
       if (!this.deck().length && !this.exhausted()) void this.loadDeck();
     });
@@ -128,6 +139,7 @@ export class NowShowing {
     this.deckBusy.set(false);
     this.exhausted.set(false);
     this.deck.set([]);
+    this.cancelGesture();
     this.nextPage = 1;
     this.closeAvailability();
     void this.loadDeck();
@@ -178,7 +190,12 @@ export class NowShowing {
 
   protected async decide(choice: DeckChoice) {
     const pick = this.current();
-    if (!pick) return;
+    if (!pick || this.leaving()) return;
+    this.cancelGesture();
+    await this.applyDecision(pick, choice);
+  }
+
+  private async applyDecision(pick: Pick, choice: DeckChoice) {
     const previousToken = this.state.library().undo;
     const region = this.region();
     const provider = this.provider();
@@ -197,20 +214,75 @@ export class NowShowing {
   }
 
   protected startGesture(event: PointerEvent) {
-    if (event.pointerType !== 'touch' || !event.isPrimary) return;
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    this.gesture = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    const pick = this.current();
+    if (!pick || !event.isPrimary || event.button !== 0 || this.state.editing() || this.leaving()) return;
+    const poster = event.currentTarget as HTMLElement;
+    poster.setPointerCapture(event.pointerId);
+    this.gesture = {
+      x: event.clientX, y: event.clientY, id: event.pointerId, pick,
+      threshold: Math.max(44, Math.min(86, poster.clientWidth * .36)),
+    };
+    this.dragging.set(true);
   }
 
-  protected endGesture(event: PointerEvent) {
+  protected moveGesture(event: PointerEvent) {
     const gesture = this.gesture;
-    this.cancelGesture();
     if (!gesture || gesture.id !== event.pointerId) return;
     const x = event.clientX - gesture.x;
     const y = event.clientY - gesture.y;
-    if (Math.abs(x) > 48 && Math.abs(x) > Math.abs(y) * 1.2) void this.decide(x < 0 ? 'skip' : 'save');
-    else if (y < -48 && -y > Math.abs(x) * 1.2) void this.decide('tonight');
+    this.drag.set({ x, y });
+    this.gestureChoice.set(choiceForDrag(x, y, gesture.threshold));
   }
 
-  protected cancelGesture() { this.gesture = null; }
+  protected async endGesture(event: PointerEvent) {
+    const gesture = this.gesture;
+    if (!gesture || gesture.id !== event.pointerId) return;
+    this.moveGesture(event);
+    const choice = this.gestureChoice();
+    const { x, y } = this.drag();
+    this.gesture = null;
+    this.dragging.set(false);
+    if (!choice || this.current() !== gesture.pick) {
+      this.cancelGesture();
+      return;
+    }
+    const poster = event.currentTarget as HTMLElement;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches && typeof poster.animate === 'function') {
+      this.leaving.set(true);
+      const travel = Math.max(240, poster.clientWidth * 1.8);
+      const horizontal = choice === 'skip' ? -travel : choice === 'save' ? travel : x;
+      const vertical = choice === 'tonight' ? -travel : choice === 'watched' ? travel : y;
+      const animation = poster.animate([
+        { transform: getComputedStyle(poster).transform, opacity: 1 },
+        { transform: `translate(${horizontal}px, ${vertical}px) rotate(${horizontal / 20}deg)`, opacity: 0 },
+      ], { duration: 185, easing: 'cubic-bezier(.2,.65,.35,1)', fill: 'forwards' });
+      try {
+        await animation.finished.catch(() => undefined);
+        if (this.current() === gesture.pick) await this.applyDecision(gesture.pick, choice);
+      } finally {
+        animation.cancel();
+        this.leaving.set(false);
+        this.cancelGesture();
+      }
+    } else {
+      this.cancelGesture();
+      if (this.current() === gesture.pick) await this.applyDecision(gesture.pick, choice);
+    }
+  }
+
+  protected cancelGesture(event?: PointerEvent) {
+    if (event && this.gesture?.id !== event.pointerId) return;
+    this.gesture = null;
+    this.dragging.set(false);
+    this.drag.set({ x: 0, y: 0 });
+    this.gestureChoice.set(null);
+  }
+}
+
+function choiceForDrag(x: number, y: number, threshold: number): DeckChoice | null {
+  const horizontal = Math.abs(x);
+  const vertical = Math.abs(y);
+  if (horizontal >= threshold && horizontal > vertical * 1.15) return x < 0 ? 'skip' : 'save';
+  if (vertical >= threshold && vertical > horizontal * 1.15) return y < 0 ? 'tonight' : 'watched';
+  return null;
 }

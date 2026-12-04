@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { Subject, firstValueFrom } from 'rxjs';
 import { Choice, CinemaApi, Entry, Library, Title, errorMessage, titleKey } from './cinema-api';
 
-export type Panel = 'showing' | 'library' | 'tonight';
+export type Panel = 'showing' | 'library' | 'tonight' | 'books';
 export const STATUSES = { watched: 'Watched', watching: 'Watching', watchlist: 'Watchlist' };
 
 const FEEDBACK: Record<Choice, string> = {

@@ -15,7 +15,7 @@ import { Title } from './cinema-api';
         <span>({{ item.vote_count | number }} {{ item.vote_count === 1 ? 'vote' : 'votes' }})</span>
       </div>
     }
-    @if (item.genre_names?.length) {
+    @if (showGenres() && item.genre_names?.length) {
       <ul class="genre-chips" aria-label="Genres">
         @for (genre of compact() ? item.genre_names?.slice(0, 2) : item.genre_names; track genre) {
           <li>{{ genre }}</li>
@@ -28,4 +28,5 @@ import { Title } from './cinema-api';
 export class TitleMetadata {
   readonly title = input.required<Title>();
   readonly compact = input(false);
+  readonly showGenres = input(true);
 }

@@ -1,4 +1,4 @@
-<section class="search-area" aria-label="Quick log" (focusout)="searchFocusOut($event)">
+<section class="search-area" aria-label="Quick log" (focusout)="searchFocusOut($event)" (keydown.escape)="dismiss($event)">
   <div class="search-heading">
     <span class="eyebrow"><span class="number">01</span> THE BOX OFFICE</span>
     <h1>Log a title.</h1>
@@ -8,7 +8,7 @@
     <div class="search-bar">
       <div class="query-field">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
-        <input #searchInput type="search" aria-label="Find a movie or series" aria-controls="search-results"
+        <input #searchInput type="search" aria-label="Find a movie or series" [attr.aria-controls]="state.searchOpen() ? 'search-results' : null"
           placeholder="Search a title…" maxlength="160" autocomplete="off" [value]="query()"
           (input)="search(searchInput.value)" (keydown)="searchKey($event)"
           (focus)="state.searchOpen.set(!!query().trim())">
@@ -26,7 +26,7 @@
       <div class="search-results" id="search-results" aria-label="Search results">
         <div class="results-header">
           <span class="eyebrow">CATALOG SEARCH</span>
-          <button type="button" class="text-button" (click)="state.searchOpen.set(false)">Close <span aria-hidden="true">×</span></button>
+          <button type="button" class="text-button" (click)="dismiss()">Close <span aria-hidden="true">×</span></button>
         </div>
         @if (searching()) {
           <p class="result-message" role="status">Searching the catalog…</p>
@@ -47,9 +47,9 @@
                   </small>
                   <app-title-metadata [title]="title" [compact]="true" />
                 </div>
-                <div class="result-actions">
-                  <button type="button" class="button small primary" [attr.aria-label]="'Mark ' + title.name + ' watched'" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watched')">✓ Watched</button>
-                  <button type="button" class="button small" [attr.aria-label]="'Want to watch ' + title.name" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watchlist')">+ <span>Want to watch</span></button>
+                <div class="result-actions" (pointerdown)="keepSearchFocus($event)">
+                  <button type="button" class="button small primary" [attr.aria-label]="'Mark ' + title.name + ' watched'" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watched', $event)">✓ Watched</button>
+                  <button type="button" class="button small" [attr.aria-label]="'Want to watch ' + title.name" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watchlist', $event)">+ <span>Want to watch</span></button>
                 </div>
               </li>
             }

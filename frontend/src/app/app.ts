@@ -3,10 +3,11 @@ import { CinemaState } from './cinema-state';
 import { LibraryView } from './features/library-view';
 import { NowShowing } from './features/now-showing';
 import { QuickLog } from './features/quick-log';
+import { BooksView } from './features/books-view';
 
 @Component({
   selector: 'app-root',
-  imports: [QuickLog, NowShowing, LibraryView],
+  imports: [QuickLog, NowShowing, LibraryView, BooksView],
   providers: [CinemaState],
   templateUrl: './app.html',
 })

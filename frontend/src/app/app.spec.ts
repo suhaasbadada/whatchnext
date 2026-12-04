@@ -110,4 +110,36 @@ describe('App', () => {
     expect(page.querySelector('.title-meta')?.textContent).toContain('2020');
     http.verify();
   });
+
+  it('loads the reading shelf only in Books and keeps a book status edit separate from cinema', async () => {
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http.expectOne('/api/state').flush({ entries: [], excluded: [], undo: 'cinema-only' });
+    await Promise.resolve();
+    fixture.detectChanges();
+    http.expectOne('/api/showing?region=US&page=1').flush({ items: [], next_page: null });
+    http.expectOne('/api/providers?region=US').flush([]);
+    http.expectNone('/api/books/shelf');
+    const page = fixture.nativeElement as HTMLElement;
+    page.querySelector<HTMLButtonElement>('nav button:nth-child(4)')!.click();
+    fixture.detectChanges();
+    const book = { id: 'OL125W', title: 'A Book', authors: ['An Author'], year: 1997, cover: null };
+    http.expectOne('/api/books/shelf').flush([{ book, status: 'to_read' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('app-books-view .book-cover-fallback')).not.toBeNull();
+    const select = page.querySelector<HTMLSelectElement>('app-books-view .book-card select')!;
+    select.value = 'reading';
+    select.dispatchEvent(new Event('change'));
+    const edit = http.expectOne('/api/books/shelf');
+    expect(edit.request.body).toEqual({ book, status: 'reading' });
+    edit.flush([{ book, status: 'reading' }]);
+    http.expectNone('/api/actions');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(select.value).toBe('reading');
+    expect(page.querySelector('.feedback button')?.textContent).toContain('Undo');
+    http.verify();
+  });
 });

@@ -2,7 +2,7 @@
   <div class="header-inner">
     <button class="wordmark" type="button" (click)="state.setPanel('showing')" aria-label="WhatchNext home">
       <span class="brand-icon" aria-hidden="true">▶</span>
-      <span>Whatch<span class="accent">Next</span><small>THE PERSONAL CINEMA</small></span>
+      <span>Whatch<span class="accent">Next</span><small>YOUR WATCH &amp; READ JOURNAL</small></span>
     </button>
     <nav aria-label="Cinema">
       <button type="button" [attr.aria-current]="state.panel() === 'showing' ? 'page' : null" (click)="state.setPanel('showing')">Now showing</button>
@@ -10,15 +10,18 @@
       <button type="button" class="tonight-nav" [attr.aria-current]="state.panel() === 'tonight' ? 'page' : null" (click)="state.setPanel('tonight')">
         Tonight <span>{{ state.tonight().length }}/3</span>
       </button>
+      <button type="button" [attr.aria-current]="state.panel() === 'books' ? 'page' : null" (click)="state.setPanel('books')">Books</button>
     </nav>
     <div class="local"><span></span> PRIVATE · LOCAL</div>
   </div>
 </header>
 
 <main>
-  <app-quick-log />
-  <div class="feedback" [class.has-feedback]="state.notice() || state.editError() || state.library().undo">
-    <span role="status">{{ state.notice() }}</span>
+  <app-quick-log [hidden]="state.panel() === 'books'" />
+  <div class="feedback" [hidden]="state.panel() === 'books'" [class.has-feedback]="state.notice() || state.editError() || state.library().undo">
+    <span role="status">
+      @for (notice of [state.notice()]; track notice) { @if (notice) { <span class="feedback-copy">{{ notice }}</span> } }
+    </span>
     @if (state.editError()) { <span class="error" role="alert">{{ state.editError() }}</span> }
     @if (state.library().undo) { <button type="button" class="text-button" [disabled]="state.editing()" (click)="state.undo()">↶ Undo</button> }
   </div>
@@ -27,12 +30,13 @@
   }
   <app-now-showing [hidden]="state.panel() !== 'showing'" />
   <app-library-view />
+  <app-books-view [hidden]="state.panel() !== 'books'" />
 </main>
 
 <footer>
   <div><span class="footer-mark">Whatch<span class="accent">Next</span></span><span>A little cinema of your own.</span></div>
   <div class="credits">
     <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="https://files.readme.io/29c6fee-blue_short.svg" alt="TMDB"></a>
-    <p>This product uses the TMDB API but is not endorsed or certified by TMDB.<br>Availability data: <a href="https://www.justwatch.com/" target="_blank" rel="noopener noreferrer">JustWatch</a> via TMDB.</p>
+    <p>This product uses the TMDB API but is not endorsed or certified by TMDB.<br>Availability: <a href="https://www.justwatch.com/" target="_blank" rel="noopener noreferrer">JustWatch</a> via TMDB. Books: <a href="https://openlibrary.org/" target="_blank" rel="noopener noreferrer">Open Library</a>.</p>
   </div>
 </footer>
