@@ -63,6 +63,7 @@
                     <small>{{ title.type === 'tv' ? 'TV series' : 'Movie' }} · {{ title.year || 'Year unknown' }}
                       @if (statusByTitle().get(key(title)); as status) { · <span>{{ statuses[status] }}</span> }
                     </small>
+                    <app-title-metadata [title]="title" [compact]="true" />
                   </div>
                   <div class="result-actions">
                     <button type="button" class="button small primary" [attr.aria-label]="'Mark ' + title.name + ' watched'" [disabled]="editing() || !ready()" (click)="quickLog(title, 'watched')">✓ Watched</button>
@@ -184,6 +185,11 @@
           <button class="button small" type="button" [attr.aria-pressed]="filter() === option.value" (click)="filter.set(option.value)">{{ option.label }}</button>
         }
       </div>
+      @if (metadataBusy()) {
+        <p class="metadata-progress" role="status">Looking up missing TMDB ratings…</p>
+      } @else if (moreMetadata()) {
+        <button class="text-button" type="button" (click)="loadLibraryMetadata()">Look up more ratings</button>
+      }
       <div class="shelf">
         @for (entry of entries(); track key(entry.title)) {
           <article class="shelf-card">

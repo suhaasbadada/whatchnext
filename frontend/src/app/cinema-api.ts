@@ -51,6 +51,7 @@ export class CinemaApi {
   private readonly http = inject(HttpClient);
 
   state() { return this.http.get<Library>('/api/state'); }
+  enrichLibrary() { return this.http.post<{ entries: Entry[]; more: boolean }>('/api/library/metadata', {}); }
   search(q: string, kind: string, year: string) {
     return this.http.get<Title[]>('/api/search', { params: { q, ...(kind && { kind }), ...(year && { year }) } });
   }

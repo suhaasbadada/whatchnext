@@ -61,6 +61,11 @@ def action(action: Action, user: Profile):
     return library.apply(user, action)
 
 
+@app.post("/api/library/metadata")
+def library_metadata(user: Profile):
+    return library.enrich_metadata(user)
+
+
 @app.post("/api/undo")
 def undo(body: Undo, user: Profile):
     return library.undo(user, body.token)

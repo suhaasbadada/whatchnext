@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app import catalog, library, recommendations
@@ -61,6 +62,54 @@ class LocalLibraryTest(unittest.TestCase):
         self.assertEqual((movie.vote_average, movie.vote_count, movie.genre_names), (7.84, 1234, ["Action"]))
         self.assertEqual(series.genre_names, ["Sci-fi & fantasy", "War & politics"])
         self.assertIsNone(series.vote_count)
+
+    def test_library_enrichment_is_bounded_cached_and_leaves_history_intact(self):
+        with self.client() as client:
+            client.get("/api/state")
+            seven_legacy = [{**title(i), "type": "tv"} for i in range(1, 8)]
+            for item in seven_legacy:
+                client.post("/api/actions", json={"title": item, "choice": "watchlist"})
+            fresh = {**title(7), "vote_count": 0, "vote_average": 0}
+            before = client.post("/api/actions", json={"title": fresh, "choice": "watching"}).json()
+            with library.connection(write=True) as db:
+                db.execute("UPDATE titles SET title = json_remove(title, '$.vote_average', '$.vote_count') WHERE key LIKE 'tv:%'")
+                history = db.execute("SELECT * FROM titles ORDER BY key").fetchall()
+
+            def details(endpoint):
+                if endpoint == "tv/1":
+                    return {"vote_count": 0, "vote_average": 0, "genres": [{"id": 35}]}
+                return {"vote_count": 42, "vote_average": 8.1, "genres": [{"id": 10765}]}
+
+            with patch.object(library, "tmdb_get", side_effect=details) as upstream:
+                first = client.post("/api/library/metadata").json()
+                self.assertTrue(first["more"])
+                self.assertEqual(upstream.call_count, 6)
+                last = client.post("/api/library/metadata").json()
+                self.assertFalse(last["more"])
+                self.assertEqual({call.args[0] for call in upstream.call_args_list},
+                                 {f"tv/{i}" for i in range(1, 8)})
+                self.assertEqual(client.post("/api/library/metadata").json(), last)
+                self.assertEqual(upstream.call_count, 7)
+            with library.connection() as db:
+                self.assertEqual(db.execute("SELECT * FROM titles ORDER BY key").fetchall(), history)
+            state = client.get("/api/state").json()
+            self.assertEqual(state["undo"], before["undo"])
+            shows = {e["title"]["id"]: e["title"] for e in state["entries"] if e["title"]["type"] == "tv"}
+            self.assertEqual((shows[7]["vote_average"], shows[7]["genre_names"]), (8.1, ["Sci-fi & fantasy"]))
+            self.assertEqual((shows[1]["vote_average"], shows[1]["vote_count"]), (None, 0))
+            restored = client.post("/api/undo", json={"token": state["undo"]}).json()
+            self.assertEqual(len(restored["entries"]), 7)
+            self.assertTrue(all(e["status"] == "watchlist" for e in restored["entries"]))
+
+    def test_unavailable_metadata_does_not_block_library_or_immediately_retry(self):
+        with self.client() as client:
+            client.get("/api/state")
+            original = client.post("/api/actions", json={"title": title(1), "choice": "watched"}).json()
+            with patch.object(library, "tmdb_get", side_effect=HTTPException(503)) as upstream:
+                self.assertFalse(client.post("/api/library/metadata").json()["more"])
+                self.assertEqual(client.get("/api/state").json(), original)
+                client.post("/api/library/metadata")
+                self.assertEqual(upstream.call_count, 1)
 
     def test_three_saved_picks_and_undo_restore_previous_status(self):
         with self.client() as client:
