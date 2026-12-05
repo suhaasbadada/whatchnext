@@ -1,14 +1,22 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { CinemaApi, Status, Title, image, titleKey } from '../cinema-api';
+import { CinemaApi, Entry, Status, image, titleKey } from '../cinema-api';
 import { CinemaState } from '../cinema-state';
+import { Icon, TypeMark } from '../icon';
+import { StatusControl, StatusOption } from '../status-control';
 import { TitleMetadata } from '../title-metadata';
 
 type LibraryFilter = Status | 'all';
+export const CINEMA_STATUSES: StatusOption<Status>[] = [
+  { value: 'watched', label: 'Watched', icon: 'check' },
+  { value: 'watching', label: 'Watching', icon: 'play' },
+  { value: 'watchlist', label: 'Watchlist', icon: 'bookmark' },
+];
 
 @Component({
   selector: 'app-library-view',
-  imports: [TitleMetadata],
+  imports: [Icon, NgTemplateOutlet, StatusControl, TitleMetadata, TypeMark],
   templateUrl: './library-view.html',
 })
 export class LibraryView {
@@ -16,9 +24,11 @@ export class LibraryView {
   protected readonly state = inject(CinemaState);
   protected readonly image = image;
   protected readonly key = titleKey;
+  protected readonly statusOptions = CINEMA_STATUSES;
+  protected readonly pending = signal<{ key: string; status: Status } | null>(null);
   protected readonly filter = signal<LibraryFilter>('all');
   protected readonly filters: { value: LibraryFilter; label: string }[] = [
-    { value: 'all', label: 'All titles' }, { value: 'watched', label: 'Watched' },
+    { value: 'all', label: 'All' }, { value: 'watched', label: 'Watched' },
     { value: 'watching', label: 'Watching' }, { value: 'watchlist', label: 'Watchlist' },
   ];
   protected readonly entries = computed(() =>
@@ -67,9 +77,19 @@ export class LibraryView {
     }
   }
 
-  protected async changeStatus(title: Title, select: HTMLSelectElement) {
-    if (!await this.state.act(title, select.value as Status)) {
-      select.value = this.state.statusByTitle().get(titleKey(title)) ?? '';
+  protected pendingFor(entry: Entry) {
+    const pending = this.pending();
+    return pending?.key === titleKey(entry.title) ? pending.status : null;
+  }
+
+  /** The control keeps showing the persisted status; a failed save simply clears the pending marker. */
+  protected async changeStatus(entry: Entry, status: Status) {
+    if (entry.status === status || this.pending() || this.state.editing()) return;
+    this.pending.set({ key: titleKey(entry.title), status });
+    try {
+      await this.state.act(entry.title, status);
+    } finally {
+      this.pending.set(null);
     }
   }
 }

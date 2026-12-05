@@ -2,7 +2,7 @@
   <div class="header-inner">
     <button class="wordmark" type="button" (click)="state.setPanel('showing')" aria-label="WhatchNext home">
       <span class="brand-icon" aria-hidden="true">▶</span>
-      <span>Whatch<span class="accent">Next</span><small>YOUR WATCH &amp; READ JOURNAL</small></span>
+      <span>Whatch<span class="accent">Next</span><small>Watch &amp; read journal</small></span>
     </button>
     <nav aria-label="Cinema">
       <button type="button" [attr.aria-current]="state.panel() === 'showing' ? 'page' : null" (click)="state.setPanel('showing')">Now showing</button>
@@ -12,7 +12,7 @@
       </button>
       <button type="button" [attr.aria-current]="state.panel() === 'books' ? 'page' : null" (click)="state.setPanel('books')">Books</button>
     </nav>
-    <div class="local"><span></span> PRIVATE · LOCAL</div>
+    <div class="local"><span></span> Private · local</div>
   </div>
 </header>
 
@@ -30,7 +30,7 @@
         @if (state.editError()) { <span class="error" role="alert" [title]="state.editError()">{{ state.editError() }}</span> }
       </div>
       @if (state.panel() === 'showing' || state.library().undo) {
-        <button type="button" class="text-button" [attr.aria-disabled]="!state.library().undo || state.editing()" (click)="state.undo()">↶ Undo</button>
+        <button type="button" class="text-button" [attr.aria-disabled]="!state.library().undo || state.editing()" (click)="state.undo()"><app-icon name="undo" />Undo</button>
       }
     </div>
   </ng-template>

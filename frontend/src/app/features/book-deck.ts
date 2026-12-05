@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, input, output, signal, untracked, 
 import { firstValueFrom } from 'rxjs';
 import { errorMessage } from '../cinema-api';
 import { acceptsShortcut } from '../cinema-state';
+import { Icon } from '../icon';
 import { Book, BookApi, NextRead, ReadingChoice, ReadingDecision, ReadingEntry } from './book-api';
 import { BookCover } from './book-cover';
 import { DECK_ARROWS, DeckGesture, DeckSwipe, Direction } from './deck-gesture';
@@ -14,7 +15,7 @@ interface BookPick { book: Book; reason: string }
 
 @Component({
   selector: 'app-book-deck',
-  imports: [BookCover, DeckGesture],
+  imports: [BookCover, DeckGesture, Icon],
   templateUrl: './book-deck.html',
 })
 export class BookDeck {

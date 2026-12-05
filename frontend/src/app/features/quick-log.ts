@@ -3,11 +3,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, catchError, switchMap, timer } from 'rxjs';
 import { CinemaApi, MediaType, Status, Title, errorMessage, image, titleKey } from '../cinema-api';
 import { CinemaState, STATUSES, acceptsShortcut } from '../cinema-state';
+import { Icon, TypeMark } from '../icon';
 import { TitleMetadata } from '../title-metadata';
 
 @Component({
   selector: 'app-quick-log',
-  imports: [TitleMetadata],
+  imports: [Icon, TitleMetadata, TypeMark],
   templateUrl: './quick-log.html',
   host: { '(window:keydown)': 'shortcut($event)', '(document:pointerdown)': 'dismissOutside($event)' },
 })

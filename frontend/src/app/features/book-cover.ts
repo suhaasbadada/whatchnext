@@ -9,10 +9,11 @@ import { Component, input, signal } from '@angular/core';
           alt="" loading="lazy" (error)="failed.set(id)">
       }
     }
-    @if (!cover() || failed() === cover()) { <span class="book-cover-fallback" aria-hidden="true">▤</span> }
+    @if (!cover() || failed() === cover()) { <span class="book-cover-fallback" aria-hidden="true">{{ title() || '▤' }}</span> }
   `,
 })
 export class BookCover {
   readonly cover = input.required<number | null>();
+  readonly title = input('');
   protected readonly failed = signal<number | null>(null);
 }

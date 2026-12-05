@@ -1,8 +1,7 @@
 <section class="search-area" aria-label="Quick log" (focusout)="searchFocusOut($event)" (keydown.escape)="dismiss($event)">
   <div class="search-heading">
-    <span class="eyebrow"><span class="number">01</span> THE BOX OFFICE</span>
-    <h1>Log a title.</h1>
-    <p>Find a movie or series. Log it in one click.</p>
+    <h1>Log a title</h1>
+    <p>Find a movie or series and log it in one click.</p>
   </div>
   <div class="search-control">
     <div class="search-bar">
@@ -42,14 +41,15 @@
                 @if (image(title.poster, 'w92'); as poster) { <img [src]="poster" alt="" loading="lazy"> }
                 @else { <span class="mini-poster" aria-hidden="true">▶</span> }
                 <div class="result-title"><strong>{{ title.name }}</strong>
-                  <small>{{ title.type === 'tv' ? 'TV series' : 'Movie' }} · {{ title.year || 'Year unknown' }}
-                    @if (state.statusByTitle().get(key(title)); as status) { · <span>{{ statuses[status] }}</span> }
+                  <small class="result-meta">
+                    <app-type-mark [type]="title.type" /><span class="year">{{ title.year || 'Year TBA' }}</span>
+                    <app-title-metadata [title]="title" [compact]="true" [showGenres]="false" />
+                    @if (state.statusByTitle().get(key(title)); as status) { <span class="status-pill" [attr.data-status]="status">{{ statuses[status] }}</span> }
                   </small>
-                  <app-title-metadata [title]="title" [compact]="true" />
                 </div>
                 <div class="result-actions" (pointerdown)="keepSearchFocus($event)">
-                  <button type="button" class="button small primary" [attr.aria-label]="'Mark ' + title.name + ' watched'" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watched', $event)">✓ Watched</button>
-                  <button type="button" class="button small" [attr.aria-label]="'Want to watch ' + title.name" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watchlist', $event)">+ <span>Want to watch</span></button>
+                  <button type="button" class="button small primary" [attr.aria-label]="'Mark ' + title.name + ' watched'" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watched', $event)"><app-icon name="check" />Watched</button>
+                  <button type="button" class="button small" [attr.aria-label]="'Add ' + title.name + ' to watchlist'" [disabled]="state.editing() || !state.ready()" (click)="quickLog(title, 'watchlist', $event)"><app-icon name="bookmark" /><span>Watchlist</span></button>
                 </div>
               </li>
             }

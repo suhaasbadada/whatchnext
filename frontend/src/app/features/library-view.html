@@ -1,67 +1,90 @@
+<ng-template #art let-entry>
+  <div class="card-art">
+    @if (image(entry.title.poster); as poster) { <img [src]="poster" alt="" loading="lazy"> }
+    @else { <div class="art-fallback" aria-hidden="true">{{ entry.title.name }}</div> }
+    <app-type-mark [type]="entry.title.type" />
+    @if (entry.tonight || entry.loved) {
+      <span class="art-badges">
+        @if (entry.tonight) { <span class="art-badge tonight"><app-icon name="moon" [filled]="true" />Tonight</span> }
+        @if (entry.loved) { <span class="art-badge loved" role="img" aria-label="Loved" title="Loved"><app-icon name="heart" [filled]="true" /></span> }
+      </span>
+    }
+  </div>
+</ng-template>
+<ng-template #meta let-entry>
+  <h3 class="card-title" [title]="entry.title.name">{{ entry.title.name }}</h3>
+  <div class="card-meta">
+    @if (entry.title.year) { <span class="year">{{ entry.title.year }}</span> } @else { <span class="year unknown">Year TBA</span> }
+    <app-title-metadata [title]="entry.title" [compact]="true" [showGenres]="false" />
+  </div>
+  @if (entry.title.genre_names?.length) { <p class="card-genres">{{ entry.title.genre_names.slice(0, 2).join(' · ') }}</p> }
+</ng-template>
+
 @if (state.panel() === 'library') {
-  <section aria-labelledby="library-title">
+  <section aria-labelledby="library-title" class="page-section">
     <div class="section-header">
-      <div><span class="eyebrow"><span class="number">03</span> THE ARCHIVE</span><h2 id="library-title">My <em>library.</em></h2></div>
-      <span class="section-stat">{{ watchedCount() }} WATCHED</span>
+      <div><span class="eyebrow">The archive</span><h2 id="library-title">My library</h2></div>
+      <span class="section-stat">{{ watchedCount() }} watched</span>
     </div>
-    <div class="library-filters" aria-label="Filter library">
-      @for (option of filters; track option.value) {
-        <button class="button small" type="button" [attr.aria-pressed]="filter() === option.value" (click)="filter.set(option.value)">{{ option.label }} <span class="filter-count">{{ counts()[option.value] }}</span></button>
-      }
+    <div class="shelf-toolbar">
+      <div class="filter-tabs" role="group" aria-label="Filter library">
+        @for (option of filters; track option.value) {
+          <button class="filter-tab" type="button" [attr.aria-pressed]="filter() === option.value" (click)="filter.set(option.value)">{{ option.label }} <span class="filter-count">{{ counts()[option.value] }}</span></button>
+        }
+      </div>
+      <ul class="type-legend" aria-label="Poster markers">
+        <li><app-type-mark type="movie" />Movie</li>
+        <li><app-type-mark type="tv" />TV series</li>
+      </ul>
     </div>
     @if (metadataBusy()) {
       <p class="metadata-progress" role="status">Looking up missing TMDB ratings…</p>
     } @else if (moreMetadata()) {
       <button class="text-button" type="button" (click)="loadLibraryMetadata()">Look up more ratings</button>
     }
-    <div class="shelf">
+    <div class="card-grid">
       @for (entry of entries(); track key(entry.title)) {
-        <article class="shelf-card">
-          @if (image(entry.title.poster); as poster) { <img [src]="poster" alt="" loading="lazy"> }
-          @else { <div class="shelf-placeholder" aria-hidden="true">▶</div> }
-          <div class="shelf-copy">
-            <small>{{ entry.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ entry.title.year || 'YEAR UNLISTED' }}</small>
-            <h3>{{ entry.title.name }}</h3>
-            <app-title-metadata [title]="entry.title" [compact]="true" [showGenres]="false" />
-            <select [attr.aria-label]="'Status for ' + entry.title.name" [value]="entry.status" [disabled]="state.editing()" (change)="changeStatus(entry.title, $any($event.target))">
-              <option value="watched">Watched</option>
-              <option value="watching">Watching</option>
-              <option value="watchlist">Watchlist</option>
-            </select>
+        <article class="title-card" [attr.data-type]="entry.title.type" [attr.aria-label]="entry.title.name">
+          <ng-container [ngTemplateOutlet]="art" [ngTemplateOutletContext]="{ $implicit: entry }" />
+          <div class="card-body">
+            <ng-container [ngTemplateOutlet]="meta" [ngTemplateOutletContext]="{ $implicit: entry }" />
+            <app-status-control [label]="'Status for ' + entry.title.name" [options]="statusOptions"
+              [value]="entry.status" [pending]="pendingFor(entry)" [disabled]="state.editing()"
+              (changed)="changeStatus(entry, $event)" />
           </div>
-          <details class="shelf-menu">
-            <summary [attr.aria-label]="'More actions for ' + entry.title.name">⋯</summary>
-            <div class="shelf-actions">
-              <button type="button" class="text-button" [attr.aria-pressed]="entry.loved" [disabled]="state.editing()" (click)="state.act(entry.title, 'love')">{{ entry.loved ? '♥' : '♡' }} Loved it</button>
-              <button type="button" class="text-button neutral" [disabled]="state.editing()" (click)="state.act(entry.title, 'remove')">Remove</button>
+          <details class="card-menu" #menu>
+            <summary [attr.aria-label]="'More actions for ' + entry.title.name"><app-icon name="more" /></summary>
+            <div class="menu-panel">
+              <button type="button" class="menu-item" [attr.aria-pressed]="entry.loved" [disabled]="state.editing()" (click)="menu.open = false; state.act(entry.title, 'love')"><app-icon name="heart" [filled]="entry.loved" />{{ entry.loved ? 'Loved' : 'Love it' }}</button>
+              <button type="button" class="menu-item danger" [disabled]="state.editing()" (click)="menu.open = false; state.act(entry.title, 'remove')"><app-icon name="remove" />Remove</button>
             </div>
           </details>
         </article>
       } @empty {
-        <div class="empty"><span class="eyebrow">THE SHELF IS CLEAR</span><p>{{ filter() === 'all' ? 'Search above to log your first movie or series.' : 'No titles in this category yet.' }}</p></div>
+        <div class="empty"><span class="eyebrow">The shelf is clear</span><p>{{ filter() === 'all' ? 'Search above to log your first movie or series.' : 'No titles in this category yet.' }}</p></div>
       }
     </div>
   </section>
 } @else if (state.panel() === 'tonight') {
-  <section aria-labelledby="tonight-title">
+  <section aria-labelledby="tonight-title" class="page-section">
     <div class="section-header">
-      <div><span class="eyebrow"><span class="number">04</span> THE SHORTLIST</span><h2 id="tonight-title">Watch <em>tonight.</em></h2></div>
-      <span class="section-stat">{{ state.tonight().length }} / 3 PICKS</span>
+      <div><span class="eyebrow">The shortlist</span><h2 id="tonight-title">Watch tonight</h2></div>
+      <span class="section-stat">{{ state.tonight().length }} of 3 picks</span>
     </div>
-    <div class="shelf">
+    <div class="card-grid tonight-grid">
       @for (entry of state.tonight(); track key(entry.title)) {
-        <article class="shelf-card">
-          @if (image(entry.title.poster); as poster) { <img [src]="poster" alt="" loading="lazy"> }
-          @else { <div class="shelf-placeholder" aria-hidden="true">▶</div> }
-          <div class="shelf-copy">
-            <small>{{ entry.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ entry.title.year || 'YEAR UNLISTED' }}</small>
-            <h3>{{ entry.title.name }}</h3>
-            <button type="button" class="button small primary" [disabled]="state.editing()" (click)="state.act(entry.title, 'watched')">✓ Watched</button>
-            <button type="button" class="text-button neutral" [disabled]="state.editing()" (click)="state.act(entry.title, 'unshortlist')">Remove pick</button>
+        <article class="title-card" [attr.data-type]="entry.title.type" [attr.aria-label]="entry.title.name">
+          <ng-container [ngTemplateOutlet]="art" [ngTemplateOutletContext]="{ $implicit: entry }" />
+          <div class="card-body">
+            <ng-container [ngTemplateOutlet]="meta" [ngTemplateOutletContext]="{ $implicit: entry }" />
+            <div class="card-actions">
+              <button type="button" class="button small primary" [disabled]="state.editing()" (click)="state.act(entry.title, 'watched')"><app-icon name="check" />Watched</button>
+              <button type="button" class="button small quiet-button" [disabled]="state.editing()" (click)="state.act(entry.title, 'unshortlist')">Remove pick</button>
+            </div>
           </div>
         </article>
       } @empty {
-        <div class="empty"><span class="eyebrow">THREE SEATS RESERVED</span><p>Choose Watch tonight on up to three titles from Now showing.</p><button type="button" class="button" (click)="state.setPanel('showing')">Back to the deck →</button></div>
+        <div class="empty"><span class="eyebrow">Three seats reserved</span><p>Choose Watch tonight on up to three titles from Now showing.</p><button type="button" class="button" (click)="state.setPanel('showing')">Back to the deck</button></div>
       }
     </div>
   </section>

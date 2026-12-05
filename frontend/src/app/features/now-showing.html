@@ -1,8 +1,8 @@
 <section aria-labelledby="showing-title" class="showing">
   <div class="section-header">
     <div>
-      <span class="eyebrow"><span class="number">02</span> THE DISCOVERY DECK</span>
-      <h2 id="showing-title">Now <em>showing.</em></h2>
+      <span class="eyebrow">The discovery deck</span>
+      <h2 id="showing-title">Now showing</h2>
     </div>
     <div class="availability-filters">
       <label>Availability country
@@ -51,12 +51,15 @@
         </div>
         <div class="feature-copy">
           <div class="title-meta">
-            {{ pick.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ pick.title.year || 'YEAR UNLISTED' }}
-            @if (pick.origin === 'IN') { · INDIA }
-            @if (pick.original_language) { · {{ pick.original_language }} }
+            <span class="type-label" [attr.data-type]="pick.title.type"><app-type-mark [type]="pick.title.type" /><span aria-hidden="true">{{ pick.title.type === 'tv' ? 'Series' : 'Movie' }}</span></span>
+            <span class="year">{{ pick.title.year || 'Year TBA' }}</span>
+            <app-title-metadata [title]="pick.title" [showGenres]="false" />
+            @if (pick.origin === 'IN' || pick.original_language) {
+              <span class="origin">{{ pick.origin === 'IN' ? 'India' : '' }}{{ pick.origin === 'IN' && pick.original_language ? ' · ' : '' }}{{ pick.original_language ?? '' }}</span>
+            }
           </div>
           <h3>{{ pick.title.name }}</h3>
-          <app-title-metadata [title]="pick.title" />
+          <app-title-metadata [title]="pick.title" [showRating]="false" />
           @if (pick.title.overview) { <p class="synopsis">{{ pick.title.overview }}</p> }
           <p class="reason"><span aria-hidden="true">✦</span> {{ pick.reason }}</p>
         </div>
