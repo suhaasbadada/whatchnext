@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, firstValueFrom, takeUntil, timer } from 'rxjs';
 import { Availability, CinemaApi, ContentMix, Deck, Pick, Provider, Title, deckExclusion, errorMessage, image, titleKey } from '../cinema-api';
 import { CinemaState, acceptsShortcut } from '../cinema-state';
+import { TypeMark } from '../icon';
 import { TitleMetadata } from '../title-metadata';
 import { DECK_ARROWS, DeckGesture, DeckSwipe, Direction } from './deck-gesture';
 
@@ -33,7 +34,7 @@ function savedFilters(): { region: Region; provider: string; mix: ContentMix } {
 
 @Component({
   selector: 'app-now-showing',
-  imports: [TitleMetadata, NgTemplateOutlet, DeckGesture],
+  imports: [TitleMetadata, NgTemplateOutlet, DeckGesture, TypeMark],
   templateUrl: './now-showing.html',
   host: { '(window:keydown)': 'shortcut($event)' },
 })

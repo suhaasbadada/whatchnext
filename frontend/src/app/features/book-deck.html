@@ -1,5 +1,5 @@
 <section aria-labelledby="next-read-title" class="reading-deck" (keydown)="shortcut($event)">
-  <div class="archive-heading"><div><span class="eyebrow">ANOTHER CHAPTER</span><h2 id="next-read-title">Next Read</h2></div></div>
+  <div class="archive-heading"><div><span class="eyebrow">Another chapter</span><h2 id="next-read-title">Next Read</h2></div></div>
   <article class="feature book-feature">
     @if (current(); as pick) {
       <div class="feature-content swipe-surface" #hitArea>
@@ -25,7 +25,12 @@
         </div>
       </div>
     } @else {
-      <div class="feature-content stage-placeholder">
+      <div class="feature-content stage-placeholder book-stage-idle">
+        <div class="poster-stack" aria-hidden="true">
+          <div class="poster-back poster-back-far"></div>
+          <div class="poster-back poster-back-near"></div>
+          <div class="poster-back placeholder-front"><app-icon name="book" /></div>
+        </div>
         <div class="deck-empty">
           @if (busy()) { <p role="status">Finding your next read…</p> }
           @else if (exhausted()) { <p role="status">No more books in this round. You can still search Open Library above.</p> }
@@ -49,7 +54,7 @@
         @if (error()) { <span class="error" role="alert">{{ error() }}</span> }
         @else { <span role="status">@for (message of [notice()]; track message) { <span class="feedback-copy" [title]="message">{{ message }}</span> }</span> }
       </div>
-      <button type="button" class="text-button" [attr.aria-disabled]="!undoToken() || editing() || locked()" (click)="undo()">↶ Undo</button>
+      <button type="button" class="text-button" [attr.aria-disabled]="!undoToken() || editing() || locked()" (click)="undo()"><app-icon name="undo" />Undo</button>
     </div>
   </article>
   <p class="deck-caption">Drag the cover, or use the arrow keys while focused in Next Read.</p>

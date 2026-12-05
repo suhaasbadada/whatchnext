@@ -1,10 +1,27 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { App } from './app';
 
+/** Lets chained async handlers (e.g. a status control's pending reset) finish before rendering. */
+async function settle(fixture: ComponentFixture<unknown>) {
+  await fixture.whenStable();
+  // Microtasks only: a macrotask would also let stray window focus events trigger refetches.
+  for (let tick = 0; tick < 10; tick++) await Promise.resolve();
+  fixture.detectChanges();
+}
+
 describe('App', () => {
+  // The first element.focus() in a run can focus the test page, whose window focus event makes the
+  // app refetch. Take page focus up front so it never lands inside a test that verifies requests.
+  beforeAll(async () => {
+    const probe = document.body.appendChild(document.createElement('button'));
+    probe.focus();
+    probe.remove();
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
@@ -23,8 +40,8 @@ describe('App', () => {
     http.expectOne('/api/providers?region=US').flush([]);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Log a title.');
-    expect(compiled.querySelector('#showing-title')?.textContent).toContain('Now showing.');
+    expect(compiled.querySelector('h1')?.textContent).toContain('Log a title');
+    expect(compiled.querySelector('#showing-title')?.textContent).toContain('Now showing');
     http.verify();
   });
 
@@ -51,7 +68,10 @@ describe('App', () => {
     const page = fixture.nativeElement as HTMLElement;
     const button = page.querySelector<HTMLButtonElement>('[aria-keyshortcuts="ArrowDown"]');
     expect(button?.textContent).toContain('Already watched');
-    expect(page.querySelector('.community-score')?.textContent).toMatch(/TMDB community.*7\.8\/10.*1,234 votes/);
+    const rating = page.querySelector('.feature .rating');
+    expect(rating?.getAttribute('aria-label')).toBe('TMDB rating 7.8 out of 10 from 1,234 votes');
+    expect([...rating!.children].map(part => part.textContent!.trim())).toEqual(['★', '7.8', '/10', 'TMDB', '1.2K votes']);
+    expect(page.querySelector('.feature .title-meta .year')?.textContent).toBe('2000');
     expect(page.querySelector('.genre-chips li')?.textContent).toBe('Science fiction');
 
     const down = () => new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
@@ -66,7 +86,7 @@ describe('App', () => {
     });
     await fixture.whenStable();
     expect(page.querySelector('.feature h3')?.textContent).toBe(next.name);
-    expect(page.querySelector('.community-score')).toBeNull();
+    expect(page.querySelector('.feature .rating')).toBeNull();
     expect(page.querySelector('.genre-chips li')?.textContent).toBe('Science fiction');
     page.querySelector<HTMLButtonElement>('.feedback button')!.click();
     const undo = http.expectOne('/api/undo');
@@ -123,25 +143,126 @@ describe('App', () => {
     page.querySelector<HTMLButtonElement>('nav button:nth-child(4)')!.click();
     fixture.detectChanges();
     const book = { id: 'OL125W', title: 'A Book', authors: ['An Author'], year: 1997, cover: null };
-    http.expectOne('/api/books/shelf').flush([{ book, status: 'to_read' }]);
+    const reading = { ...book, id: 'OL126W', title: 'Halfway Book' };
+    const finished = { ...book, id: 'OL127W', title: 'Finished Book' };
+    http.expectOne('/api/books/shelf').flush([
+      { book, status: 'to_read' }, { book: reading, status: 'reading' }, { book: finished, status: 'read' },
+    ]);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(page.querySelector('app-books-view .book-cover-fallback')).not.toBeNull();
-    const select = page.querySelector<HTMLSelectElement>('app-books-view .book-card select')!;
-    select.value = 'reading';
-    select.dispatchEvent(new Event('change'));
+    expect(page.querySelector('app-books-view .book-cover-fallback')?.textContent).toContain('A Book');
+    const pressed = () => [...page.querySelectorAll('app-books-view .book-card')].map(card =>
+      `${card.querySelector('h3')!.textContent} ${card.querySelector('.segment[aria-pressed="true"]')?.getAttribute('data-status')}`);
+    // Persisted Reading and Read entries must not fall back to the first option.
+    expect(pressed()).toEqual(['A Book to_read', 'Halfway Book reading', 'Finished Book read']);
+    const segment = (status: string) =>
+      page.querySelector<HTMLButtonElement>(`app-books-view .book-card .segment[data-status="${status}"]`)!;
+    expect(segment('to_read').getAttribute('aria-label')).toBe('Want to read');
+    expect(segment('to_read').tabIndex).toBe(0);
+    expect(segment('reading').tabIndex).toBe(-1);
+
+    segment('reading').click();
+    fixture.detectChanges();
     const edit = http.expectOne('/api/books/shelf');
     expect(edit.request.body).toEqual({ book, status: 'reading' });
-    edit.flush([{ book, status: 'reading' }]);
+    expect(segment('reading').classList).toContain('pending');
+    expect(segment('to_read').getAttribute('aria-pressed')).toBe('true');
+    expect(page.querySelector('app-books-view .book-card .segmented')?.getAttribute('aria-busy')).toBe('true');
+    edit.flush([{ book, status: 'reading' }, { book: reading, status: 'reading' }, { book: finished, status: 'read' }]);
     http.expectNone('/api/actions');
     await fixture.whenStable();
     http.expectOne('/api/books/deck/state').flush({
-      entries: [{ book, status: 'reading' }], excluded: [book.id], undo: null,
+      entries: [{ book, status: 'reading' }, { book: reading, status: 'reading' }, { book: finished, status: 'read' }],
+      excluded: [book.id], undo: null,
     });
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(select.value).toBe('reading');
+    expect(pressed()).toEqual(['A Book reading', 'Halfway Book reading', 'Finished Book read']);
+    expect(segment('reading').classList).not.toContain('pending');
     expect(page.querySelector('.feedback button')?.textContent).toContain('Undo');
+
+    // A failed save leaves the persisted status selected and reports the error.
+    segment('read').click();
+    fixture.detectChanges();
+    http.expectOne('/api/books/shelf').flush({ detail: 'Fixture save failure' }, { status: 503, statusText: 'Unavailable' });
+    await settle(fixture);
+    expect(pressed()[0]).toBe('A Book reading');
+    expect(segment('read').classList).not.toContain('pending');
+    expect(page.querySelector('app-books-view .form-error')?.textContent).toContain('Fixture save failure');
+
+    // Arrow keys move focus within one control without saving.
+    segment('reading').focus();
+    segment('reading').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(segment('read'));
+    http.expectNone('/api/books/shelf');
+    http.verify();
+  });
+
+  it('shows persisted cinema statuses in the library and keeps them through a failed save', async () => {
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    const title = (id: number, type: 'movie' | 'tv', name: string) => ({
+      id, type, name, original: '', year: '2019', poster: null, backdrop: null, overview: '',
+      vote_average: 8.46, vote_count: 21853, genre_names: ['Comedy', 'Thriller', 'Drama'],
+    });
+    const film = title(1, 'movie', 'A Film');
+    const series = title(2, 'tv', 'A Series');
+    const pick = title(3, 'movie', 'A Pick');
+    const library = (filmStatus: string) => ({
+      entries: [
+        { title: film, status: filmStatus, loved: true, tonight: false },
+        { title: series, status: 'watching', loved: false, tonight: false },
+        { title: pick, status: 'watchlist', loved: false, tonight: true },
+      ],
+      excluded: [], undo: 'token-' + filmStatus,
+    });
+    fixture.detectChanges();
+    http.expectOne('/api/state').flush(library('watched'));
+    await Promise.resolve();
+    fixture.detectChanges();
+    http.expectOne('/api/showing?region=US&page=1').flush({ items: [], next_page: null });
+    http.expectOne('/api/providers?region=US').flush([]);
+    const page = fixture.nativeElement as HTMLElement;
+    page.querySelector<HTMLButtonElement>('nav button:nth-child(2)')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const cards = () => [...page.querySelectorAll('app-library-view .title-card')];
+    const pressed = () => cards().map(card =>
+      `${card.querySelector('h3')!.textContent} ${card.querySelector('.segment[aria-pressed="true"]')?.getAttribute('data-status')}`);
+    expect(pressed()).toEqual(['A Film watched', 'A Series watching', 'A Pick watchlist']);
+    expect(cards().map(card => card.querySelector('.type-mark')?.getAttribute('aria-label'))).toEqual(['Movie', 'TV series', 'Movie']);
+    expect(cards()[2].querySelector('.art-badge.tonight')?.textContent).toContain('Tonight');
+    expect(cards()[0].querySelector('.art-badge.loved')?.getAttribute('aria-label')).toBe('Loved');
+    expect(cards()[0].querySelector('.year')?.textContent).toBe('2019');
+    expect([...cards()[0].querySelector('.rating')!.children].map(part => part.textContent!.trim())).toEqual(['★', '8.5', '/10', 'TMDB']);
+    expect(cards()[0].querySelector('.card-genres')?.textContent).toBe('Comedy · Thriller');
+    expect(page.querySelector('.type-legend')?.textContent).toContain('TV series');
+
+    const segment = (card: number, status: string) =>
+      cards()[card].querySelector<HTMLButtonElement>(`.segment[data-status="${status}"]`)!;
+    segment(0, 'watched').click();
+    http.expectNone('/api/actions');
+    segment(0, 'watchlist').click();
+    fixture.detectChanges();
+    const failed = http.expectOne('/api/actions');
+    expect(failed.request.body).toEqual({ title: film, choice: 'watchlist' });
+    expect(segment(0, 'watchlist').classList).toContain('pending');
+    expect(segment(1, 'watched').getAttribute('aria-disabled')).toBe('true');
+    failed.flush({ detail: 'Fixture save failure' }, { status: 503, statusText: 'Unavailable' });
+    await settle(fixture);
+    expect(pressed()).toEqual(['A Film watched', 'A Series watching', 'A Pick watchlist']);
+    expect(segment(0, 'watchlist').classList).not.toContain('pending');
+    expect(page.querySelector('.feedback .error')?.textContent).toContain('Fixture save failure');
+
+    segment(1, 'watched').click();
+    fixture.detectChanges();
+    http.expectOne('/api/actions').flush({ ...library('watched'), entries: [
+      { title: series, status: 'watched', loved: false, tonight: false }, ...library('watched').entries.filter(e => e.title !== series),
+    ], undo: 'series-watched' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(pressed()).toEqual(['A Series watched', 'A Film watched', 'A Pick watchlist']);
     http.verify();
   });
 

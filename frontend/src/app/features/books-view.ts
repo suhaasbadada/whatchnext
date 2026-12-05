@@ -3,15 +3,22 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
 import { errorMessage } from '../cinema-api';
 import { CinemaState, acceptsShortcut } from '../cinema-state';
+import { Icon } from '../icon';
+import { StatusControl, StatusOption } from '../status-control';
 import { Book, BookApi, ReadingDecision, ReadingEntry, ReadingStatus } from './book-api';
 import { BookCover } from './book-cover';
 import { BookDeck } from './book-deck';
 
 const LABELS = { to_read: 'Want to read', reading: 'Reading', read: 'Read' };
+export const READING_STATUSES: StatusOption<ReadingStatus>[] = [
+  { value: 'to_read', label: 'Want to read', short: 'To read', icon: 'bookmark' },
+  { value: 'reading', label: 'Reading', icon: 'book' },
+  { value: 'read', label: 'Read', icon: 'check' },
+];
 
 @Component({
   selector: 'app-books-view',
-  imports: [BookCover, BookDeck],
+  imports: [BookCover, BookDeck, Icon, StatusControl],
   templateUrl: './books-view.html',
   host: { '(window:keydown)': 'shortcut($event)' },
 })
@@ -26,6 +33,8 @@ export class BooksView {
   private shelfRead = 0;
   protected readonly labels = LABELS;
   protected readonly shelves = ['to_read', 'reading', 'read'] as const;
+  protected readonly statusOptions = READING_STATUSES;
+  protected readonly pending = signal<{ id: string; status: ReadingStatus } | null>(null);
   protected readonly filter = signal<ReadingStatus | 'all'>('all');
   protected readonly entries = signal<ReadingEntry[]>([]);
   protected readonly filtered = computed(() =>
@@ -128,9 +137,14 @@ export class BooksView {
     document.getElementById(`book-result-${index}`)?.scrollIntoView({ block: 'nearest' });
   }
 
-  protected async changeStatus(book: Book, select: HTMLSelectElement) {
-    if (!await this.edit(book, select.value as ReadingStatus)) {
-      select.value = this.statusByBook().get(book.id) ?? '';
+  /** The control keeps showing the persisted status; a failed save simply clears the pending marker. */
+  protected async changeStatus(book: Book, status: ReadingStatus) {
+    if (this.statusByBook().get(book.id) === status || this.pending()) return;
+    this.pending.set({ id: book.id, status });
+    try {
+      await this.edit(book, status);
+    } finally {
+      this.pending.set(null);
     }
   }
 
