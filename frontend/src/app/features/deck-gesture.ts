@@ -1,7 +1,8 @@
-import { Directive, ElementRef, OnDestroy, inject, input, output, signal } from '@angular/core';
+import { Directive, ElementRef, OnDestroy, effect, inject, input, output, signal } from '@angular/core';
+import { Direction, SwipeIntent, swipeIntent } from './swipe-intent';
 
 export const DECK_ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as const;
-export type Direction = (typeof DECK_ARROWS)[keyof typeof DECK_ARROWS];
+export type { Direction } from './swipe-intent';
 
 export interface DeckSwipe {
   direction: Direction;
@@ -15,14 +16,16 @@ const REST: Pose = { x: 0, y: 0, tilt: 0 };
 @Directive({ selector: '[deckGesture]', exportAs: 'deckGesture' })
 export class DeckGesture implements OnDestroy {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private readonly listeners = new AbortController();
-  private pointer: { x: number; y: number; id: number; threshold: number } | null = null;
+  private pointer: { x: number; y: number; id: number; threshold: number; started: number;
+    moved: number; mouse: boolean; target: HTMLElement } | null = null;
+  private intent: SwipeIntent = { axis: null, direction: null };
   private pose = REST;
   private frame: number | null = null;
   private animation: Animation | null = null;
   private reducedMotion = false;
   private destroyed = false;
   readonly locked = input(false);
+  readonly hitArea = input<HTMLElement>();
   readonly swiped = output<DeckSwipe>();
   readonly direction = signal<Direction | null>(null);
   readonly leaving = signal(false);
@@ -30,16 +33,24 @@ export class DeckGesture implements OnDestroy {
   constructor() {
     // Pointer moves are not UI state changes. Keep the high-frequency path out
     // of Angular and paint only the latest position before each browser frame.
-    const on = { signal: this.listeners.signal };
-    this.element.addEventListener('pointerdown', this.start, on);
-    this.element.addEventListener('pointermove', this.move, { ...on, passive: true });
-    this.element.addEventListener('pointerup', this.finish, on);
-    this.element.addEventListener('pointercancel', this.cancelPointer, on);
-    this.element.addEventListener('lostpointercapture', this.cancelPointer, on);
+    effect(onCleanup => {
+      const area = this.hitArea() ?? this.element;
+      const listeners = new AbortController();
+      const on = { signal: listeners.signal };
+      area.addEventListener('pointerdown', this.start, on);
+      window.addEventListener('pointermove', this.move, { ...on, passive: true });
+      window.addEventListener('pointerup', this.finish, on);
+      area.addEventListener('pointercancel', this.cancelPointer, on);
+      area.addEventListener('lostpointercapture', this.lostCapture, on);
+      window.addEventListener('blur', this.blur, on);
+      onCleanup(() => listeners.abort());
+    });
   }
 
   private start = (event: PointerEvent) => {
     if (!event.isPrimary || event.button !== 0 || this.pointer || this.locked() || this.leaving()) return;
+    if (!(event.target instanceof Element) ||
+        event.target.closest('a, button, input, select, textarea, summary, dialog, [contenteditable], [tabindex], [data-no-swipe]')) return;
     event.preventDefault();
     const width = this.element.clientWidth;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -47,11 +58,13 @@ export class DeckGesture implements OnDestroy {
     this.reset();
     this.pose = pose;
     this.paint();
-    this.element.setPointerCapture(event.pointerId);
+    const area = event.currentTarget as HTMLElement;
+    area.setPointerCapture(event.pointerId);
     this.element.classList.add('dragging');
     this.pointer = {
       x: event.clientX - pose.x, y: event.clientY - pose.y, id: event.pointerId,
-      threshold: Math.max(44, Math.min(86, width * .36)),
+      threshold: Math.max(28, Math.min(52, width * .23)),
+      started: event.timeStamp, moved: event.timeStamp, mouse: event.pointerType === 'mouse', target: area,
     };
   };
 
@@ -64,24 +77,42 @@ export class DeckGesture implements OnDestroy {
   private move = (event: PointerEvent) => {
     const pointer = this.pointer;
     if (pointer?.id !== event.pointerId) return;
+    if (event.isTrusted && pointer.mouse && !(event.buttons & 1)) {
+      this.release();
+      return;
+    }
     this.capture(event, pointer);
+    pointer.moved = event.timeStamp;
+    this.intent = swipeIntent(this.pose.x, this.pose.y, pointer.moved - pointer.started, pointer.threshold, this.intent.axis);
     this.frame ??= requestAnimationFrame(() => {
       this.frame = null;
       const pointer = this.pointer;
       if (!pointer) return;
       this.paint();
-      this.direction.set(directionForDrag(this.pose.x, this.pose.y, pointer.threshold));
+      this.direction.set(this.intent.direction);
     });
   };
 
   private finish = (event: PointerEvent) => {
     const pointer = this.pointer;
     if (pointer?.id !== event.pointerId) return;
+    const prior = this.pose;
     this.capture(event, pointer);
+    if (prior.x !== this.pose.x || prior.y !== this.pose.y) pointer.moved = event.timeStamp;
+    this.release();
+  };
+
+  private release() {
+    const pointer = this.pointer;
+    if (!pointer) return;
     this.endPointer();
     // The final pointer position can arrive before its scheduled paint.
     this.paint();
-    const direction = directionForDrag(this.pose.x, this.pose.y, pointer.threshold);
+    // A stationary hold doesn't change the stamp: release uses the same last
+    // movement and axis as the painted preview.
+    const direction = swipeIntent(
+      this.pose.x, this.pose.y, pointer.moved - pointer.started, pointer.threshold, this.intent.axis,
+    ).direction;
     if (!direction || this.locked()) {
       this.springBack(this.pose);
       return;
@@ -108,10 +139,21 @@ export class DeckGesture implements OnDestroy {
         if (!this.destroyed && this.leaving()) this.springBack(this.renderedPose(), getComputedStyle(this.element).opacity);
       },
     });
-  };
+  }
 
   private cancelPointer = (event: PointerEvent) => {
     if (this.pointer?.id === event.pointerId) this.springBack(this.pose);
+  };
+
+  private lostCapture = (event: PointerEvent) => {
+    if (this.pointer?.id !== event.pointerId) return;
+    // Window events can still complete the gesture after a capture transfer.
+    if (!this.pointer.mouse) this.springBack(this.pose);
+  };
+
+  private blur = () => {
+    if (this.pointer?.mouse && this.intent.direction) this.release();
+    else if (this.pointer) this.springBack(this.pose);
   };
 
   private paint() {
@@ -145,7 +187,7 @@ export class DeckGesture implements OnDestroy {
   private endPointer() {
     const pointer = this.pointer;
     this.pointer = null;
-    if (pointer && this.element.hasPointerCapture(pointer.id)) this.element.releasePointerCapture(pointer.id);
+    if (pointer && pointer.target.hasPointerCapture(pointer.id)) pointer.target.releasePointerCapture(pointer.id);
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.frame = null;
     this.element.classList.remove('dragging');
@@ -156,6 +198,7 @@ export class DeckGesture implements OnDestroy {
     this.animation?.cancel();
     this.animation = null;
     this.pose = REST;
+    this.intent = { axis: null, direction: null };
     this.element.style.removeProperty('transform');
     this.element.classList.remove('leaving');
     this.leaving.set(false);
@@ -164,7 +207,6 @@ export class DeckGesture implements OnDestroy {
 
   ngOnDestroy() {
     this.destroyed = true;
-    this.listeners.abort();
     this.endPointer();
     this.animation?.cancel();
   }
@@ -172,12 +214,4 @@ export class DeckGesture implements OnDestroy {
 
 function transform({ x, y, tilt }: Pose) {
   return `translate3d(${x}px, ${y}px, 0) rotate(${tilt}deg)`;
-}
-
-function directionForDrag(x: number, y: number, threshold: number): Direction | null {
-  const horizontal = Math.abs(x);
-  const vertical = Math.abs(y);
-  if (horizontal >= threshold && horizontal > vertical * 1.15) return x < 0 ? 'left' : 'right';
-  if (vertical >= threshold && vertical > horizontal * 1.15) return y < 0 ? 'up' : 'down';
-  return null;
 }

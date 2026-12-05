@@ -123,6 +123,8 @@ button[aria-disabled="true"] { cursor: default; opacity: .53; }
 .poster-frame { touch-action: none; user-select: none; cursor: grab; box-shadow: 0 10px 26px #0009; }
 .poster-frame:is(.dragging, .leaving) { will-change: transform, opacity; }
 .poster-frame.dragging { cursor: grabbing; }
+.swipe-surface { cursor: grab; touch-action: pan-y; }
+.swipe-surface:has(.poster-frame.dragging) { cursor: grabbing; user-select: none; }
 .poster-frame img, .poster-back img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .poster-back-near { transform: translate(8px, 3px) rotate(5deg); }
 .poster-back-near img { opacity: .4; }
