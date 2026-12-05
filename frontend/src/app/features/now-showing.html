@@ -33,14 +33,14 @@
       @if (image(pick.title.backdrop || pick.title.poster, 'w1280'); as backdrop) {
         <img class="backdrop" [src]="backdrop" alt="" fetchpriority="high">
       }
-      <div class="feature-content">
+      <div class="feature-content swipe-surface" #hitArea>
         <div class="poster-stack">
           <div class="poster-back poster-back-far" aria-hidden="true"></div>
           <div class="poster-back poster-back-near" aria-hidden="true">
             @if (image(queued()?.poster ?? null, 'w500'); as imageBehind) { <img [src]="imageBehind" alt=""> }
           </div>
           @for (face of [pick.title]; track key(face)) {
-            <div class="poster-frame" deckGesture #gesture="deckGesture" [locked]="state.editing()" (swiped)="dragChoice($event)">
+            <div class="poster-frame" deckGesture #gesture="deckGesture" [hitArea]="hitArea" [locked]="state.editing()" (swiped)="dragChoice($event)">
               @if (image(face.poster, 'w500'); as poster) { <img [src]="poster" alt="" draggable="false"> }
               @else { <div class="poster-placeholder"><span aria-hidden="true">▸</span>{{ face.name }}</div> }
               @if (gesture.direction(); as direction) {

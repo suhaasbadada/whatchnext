@@ -1,10 +1,11 @@
 import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DeckGesture, DeckSwipe } from './deck-gesture';
+import { swipeIntent } from './swipe-intent';
 
 @Component({
   imports: [DeckGesture],
-  template: '<div deckGesture (swiped)="swipe = $event" style="width: 200px"></div>',
+  template: '<div deckGesture (swiped)="swipe = $event" style="width: 200px"><button>Details</button></div>',
 })
 class TestDeck {
   swipe?: DeckSwipe;
@@ -19,7 +20,7 @@ describe('DeckGesture', () => {
     spyOn(card, 'setPointerCapture');
     const pointer = (type: string, x: number, y = 10) => card.dispatchEvent(new PointerEvent(type, {
       pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x, clientY: y,
-      cancelable: true,
+      cancelable: true, bubbles: true,
     }));
     return { fixture, card, pointer };
   }
@@ -65,14 +66,53 @@ describe('DeckGesture', () => {
     const media = spyOn(window, 'matchMedia').and.returnValue({ matches: false } as MediaQueryList);
     const animate = spyOn(card, 'animate').and.callThrough();
     pointer('pointerdown', 10);
-    pointer('pointerup', 31);
+    pointer('pointerup', 24);
     expect(fixture.componentInstance.swipe).toBeUndefined();
-    expect(String((animate.calls.first().args[0] as Keyframe[])[0]['transform'])).toContain('21px');
+    expect(String((animate.calls.first().args[0] as Keyframe[])[0]['transform'])).toContain('14px');
     animate.calls.reset();
     media.and.returnValue({ matches: true } as MediaQueryList);
     pointer('pointerdown', 10);
     pointer('pointerup', 130);
     expect(fixture.componentInstance.swipe?.direction).toBe('right');
     expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('commits at most once when release is delivered through the window', () => {
+    const { fixture, pointer } = createDeck();
+    spyOn(window, 'matchMedia').and.returnValue({ matches: true } as MediaQueryList);
+    pointer('pointerdown', 130);
+    const release = () => window.dispatchEvent(new PointerEvent('pointerup', {
+      pointerId: 1, pointerType: 'mouse', clientX: -90, clientY: 15,
+    }));
+    release();
+    const swipe = fixture.componentInstance.swipe;
+    expect(swipe?.direction).toBe('left');
+    release();
+    expect(fixture.componentInstance.swipe).toBe(swipe);
+  });
+
+  it('does not capture pointer events from an interaction control', () => {
+    const { fixture, card } = createDeck();
+    card.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', {
+      pointerId: 1, isPrimary: true, button: 0, bubbles: true, cancelable: true,
+    }));
+    expect(card.setPointerCapture).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.swipe).toBeUndefined();
+  });
+});
+
+describe('swipe intent', () => {
+  it('accepts quick flicks and long imperfect drags on all four signs', () => {
+    for (const [x, y, direction] of [[-22, 4, 'left'], [22, -4, 'right'], [5, -23, 'up'], [-5, 23, 'down']] as const) {
+      expect(swipeIntent(x, y, 42, 52, null).direction).toBe(direction);
+      expect(swipeIntent(x, y, 400, 52, null).direction).toBeNull();
+    }
+    expect(swipeIntent(-88, 86, 500, 52, null).direction).toBe('left');
+    expect(swipeIntent(94, 95, 500, 52, null).direction).toBe('down');
+    expect(swipeIntent(58, -61, 500, 52, 'x').direction).toBe('right');
+    expect(swipeIntent(22, -75, 500, 52, 'x').direction).toBe('up');
+    expect(swipeIntent(62, 5, 500, 52, 'x').direction).toBe('right');
+    expect(swipeIntent(-62, 5, 500, 52, 'x').direction).toBe('left');
+    expect(swipeIntent(7, 8, 10, 28, 'x')).toEqual({ axis: null, direction: null });
   });
 });

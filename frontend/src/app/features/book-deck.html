@@ -2,14 +2,14 @@
   <div class="archive-heading"><div><span class="eyebrow">ANOTHER CHAPTER</span><h2 id="next-read-title">Next Read</h2></div></div>
   <article class="feature book-feature">
     @if (current(); as pick) {
-      <div class="feature-content">
+      <div class="feature-content swipe-surface" #hitArea>
         <div class="poster-stack">
           <div class="poster-back poster-back-far" aria-hidden="true"></div>
           <div class="poster-back poster-back-near" aria-hidden="true">
             @if (queued(); as upNext) { <app-book-cover [cover]="upNext.book.cover" /> }
           </div>
           @for (book of [pick.book]; track book.id) {
-            <div class="poster-frame" deckGesture #gesture="deckGesture" [locked]="editing() || locked()" (swiped)="dragChoice($event)">
+            <div class="poster-frame" deckGesture #gesture="deckGesture" [hitArea]="hitArea" [locked]="editing() || locked()" (swiped)="dragChoice($event)">
               <app-book-cover [cover]="book.cover" />
               @if (gesture.direction(); as direction) {
                 <span class="choice-stamp" [attr.data-choice]="tones[choices[direction]]" aria-hidden="true">{{ labels[choices[direction]] }}</span>
