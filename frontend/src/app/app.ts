@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { CinemaState } from './cinema-state';
 import { LibraryView } from './features/library-view';
 import { NowShowing } from './features/now-showing';
@@ -7,7 +8,7 @@ import { BooksView } from './features/books-view';
 
 @Component({
   selector: 'app-root',
-  imports: [QuickLog, NowShowing, LibraryView, BooksView],
+  imports: [QuickLog, NowShowing, LibraryView, BooksView, NgTemplateOutlet],
   providers: [CinemaState],
   templateUrl: './app.html',
 })

@@ -2,7 +2,9 @@
 
 import re
 from typing import Literal
+from uuid import uuid4
 
+from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .library import connection
@@ -24,12 +26,27 @@ class BookEdit(BaseModel):
     status: ReadingStatus | Literal["remove"]
 
 
+class ReadingChoice(BaseModel):
+    book: Book
+    choice: ReadingStatus | Literal["pass"]
+
+
 def initialize():
     with connection(write=True) as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS reading_shelf (
                 profile TEXT NOT NULL, work_id TEXT NOT NULL, book TEXT NOT NULL,
                 status TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (profile, work_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS reading_pass (
+                profile TEXT NOT NULL, work_id TEXT NOT NULL, PRIMARY KEY (profile, work_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS reading_deck_undo (
+                profile TEXT PRIMARY KEY, token TEXT NOT NULL, book TEXT NOT NULL
             )
         """)
 
@@ -51,18 +68,70 @@ def shelf(profile):
 def edit(profile, change):
     book, status = change.book, change.status
     with connection(write=True) as db:
+        db.execute("DELETE FROM reading_pass WHERE profile = ? AND work_id = ?", (profile, book.id))
+        db.execute("DELETE FROM reading_deck_undo WHERE profile = ? AND json_extract(book, '$.id') = ?",
+                   (profile, book.id))
         if status == "remove":
             db.execute("DELETE FROM reading_shelf WHERE profile = ? AND work_id = ?", (profile, book.id))
         else:
-            db.execute("""
-                INSERT INTO reading_shelf VALUES (
-                    ?, ?, ?, ?, (SELECT coalesce(max(updated), 0) + 1 FROM reading_shelf WHERE profile = ?)
-                )
-                ON CONFLICT(profile, work_id) DO UPDATE
-                SET book = excluded.book, status = excluded.status, updated = excluded.updated
-                WHERE reading_shelf.status != excluded.status OR reading_shelf.book != excluded.book
-            """, (profile, book.id, book.model_dump_json(), status, profile))
+            _store(db, profile, book, status)
         return _shelf(db, profile)
+
+
+def _store(db, profile, book, status):
+    db.execute("""
+        INSERT INTO reading_shelf VALUES (
+            ?, ?, ?, ?, (SELECT coalesce(max(updated), 0) + 1 FROM reading_shelf WHERE profile = ?)
+        )
+        ON CONFLICT(profile, work_id) DO UPDATE
+        SET book = excluded.book, status = excluded.status, updated = excluded.updated
+        WHERE reading_shelf.status != excluded.status OR reading_shelf.book != excluded.book
+    """, (profile, book.id, book.model_dump_json(), status, profile))
+
+
+def _blocked(db, profile):
+    return {row["work_id"] for row in db.execute("""
+        SELECT work_id FROM reading_shelf WHERE profile = ?
+        UNION SELECT work_id FROM reading_pass WHERE profile = ?
+    """, (profile, profile))}
+
+
+def deck_state(profile):
+    with connection() as db:
+        return _decision_state(db, profile)
+
+
+def _decision_state(db, profile):
+    action = db.execute("SELECT token FROM reading_deck_undo WHERE profile = ?", (profile,)).fetchone()
+    return {"entries": _shelf(db, profile), "excluded": sorted(_blocked(db, profile)),
+            "undo": action["token"] if action else None}
+
+
+def decide(profile, change):
+    with connection(write=True) as db:
+        book, choice = change.book, change.choice
+        if book.id in _blocked(db, profile):
+            raise HTTPException(409, "This book is already on your shelf or has been passed.")
+        if choice == "pass":
+            db.execute("INSERT INTO reading_pass VALUES (?, ?)", (profile, book.id))
+        else:
+            _store(db, profile, book, choice)
+        token = uuid4().hex
+        db.execute("INSERT OR REPLACE INTO reading_deck_undo VALUES (?, ?, ?)",
+                   (profile, token, book.model_dump_json()))
+        return _decision_state(db, profile)
+
+
+def undo(profile, token):
+    with connection(write=True) as db:
+        action = db.execute("SELECT token, book FROM reading_deck_undo WHERE profile = ?", (profile,)).fetchone()
+        if not action or action["token"] != token:
+            raise HTTPException(409, "That Next Read choice is no longer the latest.")
+        book = Book.model_validate_json(action["book"])
+        for table in ("reading_shelf", "reading_pass"):
+            db.execute(f"DELETE FROM {table} WHERE profile = ? AND work_id = ?", (profile, book.id))
+        db.execute("DELETE FROM reading_deck_undo WHERE profile = ?", (profile,))
+        return {**_decision_state(db, profile), "restored": book}
 
 
 def search(query):
@@ -76,23 +145,39 @@ def search(query):
     return _results(open_library_search(q=terms)) if terms else []
 
 
-def next_read(profile):
+def next_read(profile, page=1):
     entries = shelf(profile)
     # One deliberate lookup using the latest active/completed author's name, never the whole shelf.
     author = next(
         (entry["book"].authors[0] for entry in entries if entry["status"] in ("reading", "read")
          and entry["book"].authors), None,
     )
-    if not author:
-        return {"author": None, "books": []}
-    seen = {entry["book"].id for entry in entries}
-    terms = _search_terms(author)
-    finds = _results(open_library_search(author=terms)) if terms else []
-    return {
-        "author": author,
-        "books": [book for book in finds if book.id not in seen and author.casefold() in
-                  {name.casefold() for name in book.authors}][:3],
-    }
+    terms = _search_terms(author) if author and page == 1 else ""
+    if terms:
+        try:
+            payload = open_library_search(author=terms)
+        except HTTPException:
+            payload = None
+        if payload is not None:
+            found = [book for book in _results(payload) if author.casefold() in {name.casefold() for name in book.authors}]
+            eligible, token = _deck_state(profile, found)
+            if eligible:
+                return {"author": author, "books": eligible, "next_page": 2, "undo": token}
+
+    # One bounded, cacheable subject lookup; rotate categories as the reader advances.
+    subjects = ("fiction", "science fiction", "mystery", "biography", "fantasy", "history")
+    subject = subjects[(page - 1) % len(subjects)]
+    payload = open_library_search(subject=subject, page=(page - 1) // len(subjects) + 1)
+    eligible, token = _deck_state(profile, _results(payload))
+    return {"author": None, "subject": subject, "books": eligible, "undo": token,
+            "next_page": page + 1 if page < 24 else None}
+
+
+def _deck_state(profile, candidates):
+    with connection() as db:
+        excluded = _blocked(db, profile)
+        action = db.execute("SELECT token FROM reading_deck_undo WHERE profile = ?", (profile,)).fetchone()
+        return [book for book in candidates if book.id not in excluded], action["token"] if action else None
 
 
 def _search_terms(query):

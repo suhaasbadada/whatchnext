@@ -18,17 +18,29 @@
 
 <main>
   <app-quick-log [hidden]="state.panel() === 'books'" />
-  <div class="feedback" [hidden]="state.panel() === 'books'" [class.has-feedback]="state.notice() || state.editError() || state.library().undo">
-    <span role="status">
-      @for (notice of [state.notice()]; track notice) { @if (notice) { <span class="feedback-copy">{{ notice }}</span> } }
-    </span>
-    @if (state.editError()) { <span class="error" role="alert">{{ state.editError() }}</span> }
-    @if (state.library().undo) { <button type="button" class="text-button" [disabled]="state.editing()" (click)="state.undo()">↶ Undo</button> }
-  </div>
+  <ng-template #feedback>
+    <div class="feedback" [class.deck-feedback]="state.panel() === 'showing'"
+        [class.has-feedback]="state.notice() || state.editError() || state.library().undo">
+      <div class="feedback-message">
+        <span role="status">
+          @for (notice of [state.notice()]; track notice) {
+            @if (notice && !state.editError()) { <span class="feedback-copy" [title]="notice">{{ notice }}</span> }
+          }
+        </span>
+        @if (state.editError()) { <span class="error" role="alert" [title]="state.editError()">{{ state.editError() }}</span> }
+      </div>
+      @if (state.panel() === 'showing' || state.library().undo) {
+        <button type="button" class="text-button" [attr.aria-disabled]="!state.library().undo || state.editing()" (click)="state.undo()">↶ Undo</button>
+      }
+    </div>
+  </ng-template>
+  @if (state.panel() === 'library' || state.panel() === 'tonight') {
+    <ng-container [ngTemplateOutlet]="feedback" />
+  }
   @if (state.loadError()) {
     <div class="empty"><p role="alert">{{ state.loadError() }}</p><button type="button" class="button" (click)="state.initialize()">Retry</button></div>
   }
-  <app-now-showing [hidden]="state.panel() !== 'showing'" />
+  <app-now-showing [hidden]="state.panel() !== 'showing'" [feedback]="feedback" />
   <app-library-view />
   <app-books-view [hidden]="state.panel() !== 'books'" />
 </main>

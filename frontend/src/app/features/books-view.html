@@ -1,7 +1,7 @@
 <section aria-labelledby="books-title">
   <div class="section-header books-heading">
     <div><span class="eyebrow"><span class="number">05</span> THE READING ROOM</span><h1 id="books-title">Between <em>covers.</em></h1></div>
-    <span class="section-stat">{{ counts().read }} BOOKS READ</span>
+    <div class="reading-links"><a class="text-button" href="#next-read-title">Next Read ↓</a><span class="section-stat">{{ counts().read }} BOOKS READ</span></div>
   </div>
   <section class="book-finder" aria-label="Find books" (keydown.escape)="dismiss($event)">
     <div>
@@ -52,6 +52,8 @@
   </section>
   <span class="reading-notice" role="status">{{ notice() }}</span>
   @if (editError()) { <p class="form-error" role="alert">{{ editError() }}</p> }
+  <app-book-deck [shelf]="entries()" [sharedState]="deckSnapshot()" [locked]="editing() || loadingShelf() || !loaded()"
+    (shelfChanged)="updateFromDeck($event)" (editingChanged)="setDeckEditing($event)" />
   <section aria-labelledby="reading-shelves">
     <div class="archive-heading"><h2 id="reading-shelves">My reading shelf</h2><span class="section-stat">{{ entries().length }} TITLES</span></div>
     <div class="library-filters" aria-label="Filter reading shelf">
@@ -86,23 +88,6 @@
           <div class="empty"><p>{{ filter() === 'all' ? 'Search above to start your reading shelf.' : 'There are no books on this shelf yet.' }}</p></div>
         }
       </div>
-    }
-  </section>
-  <section class="next-read" aria-labelledby="next-read-title">
-    <div><span class="eyebrow">ANOTHER CHAPTER</span><h2 id="next-read-title">Next Read</h2><p class="quiet">Find another book by an author you’re reading or have read.</p></div>
-    <button type="button" class="button" [disabled]="nextBusy() || !loaded()" (click)="findNext()">{{ nextBusy() ? 'Looking…' : 'Find a next read' }}</button>
-    @if (nextError()) { <p class="form-error" role="alert">{{ nextError() }}</p> }
-    @if (nextRead(); as next) {
-      @if (next.author) {
-        <div class="next-read-books">
-          @for (book of next.books; track book.id) {
-            <article class="shelf-card book-card">
-              <app-book-cover [cover]="book.cover" />
-              <div class="shelf-copy"><h3>{{ book.title }}</h3><small>More by {{ next.author }}</small><button type="button" class="text-button" [disabled]="editing()" (click)="edit(book, 'to_read')">+ Want to read</button></div>
-            </article>
-          } @empty { <p class="quiet">No more books by {{ next.author }} were found in the current results.</p> }
-        </div>
-      } @else { <p class="quiet">Mark a book Reading or Read to get a suggestion.</p> }
     }
   </section>
 </section>

@@ -116,8 +116,23 @@ def edit_shelf(change: books.BookEdit, user: Profile):
 
 
 @app.get("/api/books/next")
-def next_read(user: Profile):
-    return books.next_read(user)
+def next_read(user: Profile, page: Annotated[int, Query(ge=1, le=24)] = 1):
+    return books.next_read(user, page)
+
+
+@app.post("/api/books/deck/action")
+def book_deck_action(change: books.ReadingChoice, user: Profile):
+    return books.decide(user, change)
+
+
+@app.get("/api/books/deck/state")
+def book_deck_state(user: Profile):
+    return books.deck_state(user)
+
+
+@app.post("/api/books/deck/undo")
+def book_deck_undo(change: Undo, user: Profile):
+    return books.undo(user, change.token)
 
 
 @app.get("/api/availability/{kind}/{title_id}")

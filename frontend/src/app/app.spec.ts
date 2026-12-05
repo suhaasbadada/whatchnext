@@ -137,9 +137,52 @@ describe('App', () => {
     edit.flush([{ book, status: 'reading' }]);
     http.expectNone('/api/actions');
     await fixture.whenStable();
+    http.expectOne('/api/books/deck/state').flush({
+      entries: [{ book, status: 'reading' }], excluded: [book.id], undo: null,
+    });
+    await fixture.whenStable();
     fixture.detectChanges();
     expect(select.value).toBe('reading');
     expect(page.querySelector('.feedback button')?.textContent).toContain('Undo');
+    http.verify();
+  });
+
+  it('keeps the cinema action buttons and their focus through a slow refill', async () => {
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    const empty = { entries: [], excluded: [], undo: null };
+    const movie = {
+      id: 1, type: 'movie', name: 'A very long title '.repeat(18), original: '', year: '2001',
+      poster: null, backdrop: null, overview: 'Full synopsis. '.repeat(100),
+    };
+    fixture.detectChanges();
+    http.expectOne('/api/state').flush(empty);
+    await Promise.resolve();
+    fixture.detectChanges();
+    http.expectOne('/api/showing?region=US&page=1').flush({ items: [{ title: movie, reason: 'Trending' }], next_page: 2 });
+    http.expectOne('/api/providers?region=US').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const button = page.querySelector<HTMLButtonElement>('[data-choice="skip"].decision')!;
+    button.focus({ preventScroll: true });
+    for (const refresh of http.match('/api/state')) refresh.flush(empty);
+    await fixture.whenStable();
+    const y = button.getBoundingClientRect().top;
+    button.click();
+    http.expectOne('/api/actions').flush({ ...empty, excluded: ['movie:1'], undo: 'last' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const pending = http.expectOne('/api/showing?region=US&page=2');
+    expect(page.querySelector('.stage-placeholder')?.textContent).toContain('Finding your next feature');
+    expect(page.querySelector('[data-choice="skip"].decision')).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(button.getBoundingClientRect().top).toBe(y);
+    pending.flush({ items: [{ title: { ...movie, id: 2, name: 'Short', overview: '' }, reason: 'Trending' }], next_page: null });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(button.getBoundingClientRect().top).toBe(y);
+    expect(button.getAttribute('aria-disabled')).toBe('false');
     http.verify();
   });
 });

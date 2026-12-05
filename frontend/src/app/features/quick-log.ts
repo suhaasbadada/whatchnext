@@ -95,7 +95,8 @@ export class QuickLog {
   }
 
   protected shortcut(event: KeyboardEvent) {
-    if (this.state.panel() !== 'books' && event.key === '/' && acceptsShortcut(event)) {
+    if (this.state.panel() !== 'books' && !document.querySelector('dialog[open]') &&
+        event.key === '/' && acceptsShortcut(event)) {
       event.preventDefault();
       this.searchInput()?.nativeElement.focus();
     }

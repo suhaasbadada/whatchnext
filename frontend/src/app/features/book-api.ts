@@ -10,7 +10,14 @@ export interface Book {
   cover: number | null;
 }
 export interface ReadingEntry { book: Book; status: ReadingStatus }
-export interface NextRead { author: string | null; books: Book[] }
+export interface NextRead { author: string | null; subject?: string; books: Book[]; next_page: number | null; undo: string | null }
+export type ReadingChoice = ReadingStatus | 'pass';
+export interface ReadingDecision {
+  entries: ReadingEntry[];
+  excluded: string[];
+  undo: string | null;
+  restored?: Book;
+}
 
 @Injectable({ providedIn: 'root' })
 export class BookApi {
@@ -21,5 +28,10 @@ export class BookApi {
   edit(book: Book, status: ReadingStatus | 'remove') {
     return this.http.post<ReadingEntry[]>('/api/books/shelf', { book, status });
   }
-  next() { return this.http.get<NextRead>('/api/books/next'); }
+  next(page: number) { return this.http.get<NextRead>('/api/books/next', { params: { page } }); }
+  deckState() { return this.http.get<ReadingDecision>('/api/books/deck/state'); }
+  decide(book: Book, choice: ReadingChoice) {
+    return this.http.post<ReadingDecision>('/api/books/deck/action', { book, choice });
+  }
+  undo(token: string) { return this.http.post<ReadingDecision>('/api/books/deck/undo', { token }); }
 }

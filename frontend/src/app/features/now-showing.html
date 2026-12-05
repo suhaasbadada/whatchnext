@@ -16,12 +16,12 @@
           @for (option of providers(); track option.id) { <option [value]="option.id">{{ option.name }}</option> }
         </select>
       </label>
-      @if (providerError()) { <button type="button" class="text-button" (click)="loadProviders()">{{ providerError() }}</button> }
+      @if (providerError()) { <button type="button" class="text-button provider-retry" (click)="loadProviders()">{{ providerError() }}</button> }
     </div>
   </div>
 
-  @if (current(); as pick) {
-    <article class="feature" [attr.aria-label]="pick.title.name">
+  <article class="feature" [attr.aria-label]="current()?.title?.name ?? 'Discovery deck'">
+    @if (current(); as pick) {
       @if (image(pick.title.backdrop || pick.title.poster, 'w1280'); as backdrop) {
         <img class="backdrop" [src]="backdrop" alt="" fetchpriority="high">
       }
@@ -32,15 +32,11 @@
             @if (image(queued()?.poster ?? null, 'w342'); as imageBehind) { <img [src]="imageBehind" alt=""> }
           </div>
           @for (face of [pick.title]; track key(face)) {
-            <div class="poster-frame" [class.dragging]="dragging()" [class.leaving]="leaving()"
-                [style.--drag-x]="drag().x + 'px'" [style.--drag-y]="drag().y + 'px'"
-                [style.--tilt]="drag().x / 18 + 'deg'" (pointerdown)="startGesture($event)"
-                (pointermove)="moveGesture($event)" (pointerup)="endGesture($event)"
-                (pointercancel)="cancelGesture($event)" (lostpointercapture)="cancelGesture($event)">
+            <div class="poster-frame" deckGesture #gesture="deckGesture" [locked]="state.editing()" (swiped)="swipe($event)">
               @if (image(face.poster, 'w500'); as poster) { <img [src]="poster" alt="" draggable="false"> }
               @else { <div class="poster-placeholder"><span aria-hidden="true">▸</span>{{ face.name }}</div> }
-              @if (gestureChoice(); as choice) {
-                <span class="choice-stamp" [attr.data-choice]="choice" aria-hidden="true">{{ choiceLabels[choice] }}</span>
+              @if (gesture.direction(); as direction) {
+                <span class="choice-stamp" [attr.data-choice]="swipes[direction]" aria-hidden="true">{{ choiceLabels[swipes[direction]] }}</span>
               }
             </div>
           }
@@ -49,24 +45,60 @@
           <div class="feature-label"><span></span>{{ provider() ? 'STREAMING DISCOVERY' : 'FEATURE PRESENTATION' }}</div>
           <div class="title-meta">{{ pick.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ pick.title.year || 'YEAR UNLISTED' }}</div>
           <h3>{{ pick.title.name }}</h3>
-          @if (pick.title.original && pick.title.original !== pick.title.name) { <p class="original">{{ pick.title.original }}</p> }
           <app-title-metadata [title]="pick.title" />
-          @if (pick.title.overview) { <p class="synopsis" tabindex="0">{{ pick.title.overview }}</p> }
+          @if (pick.title.overview) { <p class="synopsis">{{ pick.title.overview }}</p> }
           <p class="reason"><span aria-hidden="true">✦</span> {{ pick.reason }}</p>
         </div>
       </div>
-      <div class="feature-actions">
-        <div class="decision-buttons">
-          <button type="button" class="button decision" data-choice="skip" aria-keyshortcuts="ArrowLeft" [disabled]="state.editing() || leaving()" (click)="decide('skip')"><span aria-hidden="true">←</span> Skip</button>
-          <button type="button" class="button decision" data-choice="tonight" aria-keyshortcuts="ArrowUp" [disabled]="state.editing() || leaving()" (click)="decide('tonight')"><span aria-hidden="true">↑</span> Watch tonight</button>
-          <button type="button" class="button decision" data-choice="save" aria-keyshortcuts="ArrowRight" [disabled]="state.editing() || leaving()" (click)="decide('save')"><span aria-hidden="true">→</span> Save</button>
-          <button type="button" class="button decision" data-choice="watched" aria-keyshortcuts="ArrowDown" [disabled]="state.editing() || leaving()" (click)="decide('watched')"><span aria-hidden="true">↓</span> Already watched</button>
+    } @else {
+      <div class="feature-content stage-placeholder">
+        <div class="deck-empty">
+          @if (!state.ready() || deckBusy()) {
+            <span class="eyebrow">THE CURTAIN IS RISING</span>
+            <p role="status">{{ state.loadError() ? 'Your deck needs a local library connection.' : 'Finding your next feature…' }}</p>
+          } @else if (exhausted()) {
+            <span class="eyebrow">END OF THIS PROGRAM</span>
+            <p role="status">No unseen titles left in this selection. Try another service or come back for a new lineup.</p>
+          } @else {
+            <p role="status">{{ deckError() || 'No unseen titles in this batch.' }}</p>
+            <button type="button" class="button" (click)="loadDeck()">{{ deckError() ? 'Retry' : 'Keep looking' }}</button>
+          }
         </div>
-        <button type="button" class="text-button where" [attr.aria-expanded]="showingAvailability()" (click)="checkAvailability(pick.title)">Where to watch <span aria-hidden="true">↗</span></button>
       </div>
-    </article>
-    @if (showingAvailability()) {
-      <div class="availability" aria-live="polite">
+    }
+    <div class="feature-actions">
+      <div class="decision-buttons">
+        <button type="button" class="button decision" data-choice="skip" aria-keyshortcuts="ArrowLeft" [attr.aria-disabled]="controlsUnavailable()" (click)="decide('skip')"><span aria-hidden="true">←</span> Skip</button>
+        <button type="button" class="button decision" data-choice="tonight" aria-keyshortcuts="ArrowUp" [attr.aria-disabled]="controlsUnavailable()" (click)="decide('tonight')"><span aria-hidden="true">↑</span> Watch tonight</button>
+        <button type="button" class="button decision" data-choice="save" aria-keyshortcuts="ArrowRight" [attr.aria-disabled]="controlsUnavailable()" (click)="decide('save')"><span aria-hidden="true">→</span> Save</button>
+        <button type="button" class="button decision" data-choice="watched" aria-keyshortcuts="ArrowDown" [attr.aria-disabled]="controlsUnavailable()" (click)="decide('watched')"><span aria-hidden="true">↓</span> Already watched</button>
+      </div>
+      <div class="feature-links">
+        <button type="button" class="text-button" aria-haspopup="dialog" [attr.aria-disabled]="!current()" (click)="openDetails()">Details</button>
+        <button type="button" class="text-button where" aria-haspopup="dialog" [attr.aria-disabled]="!current()" (click)="checkAvailability()">Where to watch <span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+    <ng-container [ngTemplateOutlet]="feedback()" />
+  </article>
+  <div class="deck-caption">
+    <span>{{ provider() ? 'Filtered to offers listed for this service.' : 'Streaming availability is separate from discovery.' }} Skip only hides a title.</span>
+    <span class="keyboard-hint"><kbd>←</kbd> Skip <kbd>↑</kbd> Tonight <kbd>→</kbd> Save <kbd>↓</kbd> Watched</span>
+    <span class="swipe-hint">Swipe the poster: ← skip · ↑ tonight · → save · ↓ watched</span>
+  </div>
+  <dialog #detailsDialog class="deck-dialog" aria-labelledby="details-title">
+    <form method="dialog" class="dialog-close"><button type="submit" class="text-button" aria-label="Close title details">Close ×</button></form>
+    @if (current(); as pick) {
+      <h2 id="details-title">{{ pick.title.name }}</h2>
+      @if (pick.title.original && pick.title.original !== pick.title.name) { <p class="original">{{ pick.title.original }}</p> }
+      <app-title-metadata [title]="pick.title" />
+      <p>{{ pick.title.overview || 'No synopsis is listed for this title.' }}</p>
+      <p class="reason"><span aria-hidden="true">✦</span> {{ pick.reason }}</p>
+    }
+  </dialog>
+  <dialog #availabilityDialog class="deck-dialog availability" aria-labelledby="availability-title" (close)="clearAvailability()">
+      <form method="dialog" class="dialog-close"><button type="submit" class="text-button" aria-label="Close viewing options">Close ×</button></form>
+      <h2 id="availability-title">Where to watch</h2>
+      <div aria-live="polite">
         <strong>Availability · {{ regions[region()] }}</strong>
         @if (availability(); as info) {
           @for (group of info.groups; track group.label) {
@@ -77,24 +109,5 @@
         } @else if (availabilityError()) { <p role="alert">{{ availabilityError() }}</p> }
         @else { <p>Checking listings…</p> }
       </div>
-    }
-    <div class="deck-caption">
-      <span>{{ provider() ? 'Filtered to offers listed for this service.' : 'Streaming availability is separate from discovery.' }} Skip only hides a title.</span>
-      <span class="keyboard-hint"><kbd>←</kbd> Skip <kbd>↑</kbd> Tonight <kbd>→</kbd> Save <kbd>↓</kbd> Watched</span>
-      <span class="swipe-hint">Swipe the poster: ← skip · ↑ tonight · → save · ↓ watched</span>
-    </div>
-  } @else {
-    <div class="empty deck-empty">
-      @if (!state.ready() || deckBusy()) {
-        <span class="eyebrow">THE CURTAIN IS RISING</span>
-        <p role="status">{{ state.loadError() ? 'Your deck needs a local library connection.' : 'Finding your next feature…' }}</p>
-      } @else if (exhausted()) {
-        <span class="eyebrow">END OF THIS PROGRAM</span>
-        <p>No unseen titles left in this selection. Try another service or come back for a new lineup.</p>
-      } @else {
-        <p role="status">{{ deckError() || 'No unseen titles in this batch.' }}</p>
-        <button type="button" class="button" (click)="loadDeck()">{{ deckError() ? 'Retry' : 'Keep looking' }}</button>
-      }
-    </div>
-  }
+  </dialog>
 </section>
