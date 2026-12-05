@@ -120,7 +120,8 @@ button[aria-disabled="true"] { cursor: default; opacity: .53; }
 .reason span { color: var(--accent); margin-right: 3px; }
 .poster-stack { position: relative; isolation: isolate; justify-self: center; width: min(100%, 226px); aspect-ratio: 2/3; }
 .poster-frame, .poster-back { position: absolute; inset: 0; border-radius: 8px; border: 1px solid #a29481; overflow: hidden; background: #2e2924; }
-.poster-frame { touch-action: none; user-select: none; cursor: grab; box-shadow: 0 10px 26px #0009; transform: translate(var(--drag-x, 0px), var(--drag-y, 0px)) rotate(var(--tilt, 0deg)); }
+.poster-frame { touch-action: none; user-select: none; cursor: grab; box-shadow: 0 10px 26px #0009; }
+.poster-frame:is(.dragging, .leaving) { will-change: transform, opacity; }
 .poster-frame.dragging { cursor: grabbing; }
 .poster-frame img, .poster-back img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .poster-back-near { transform: translate(8px, 3px) rotate(5deg); }
@@ -204,7 +205,7 @@ app-book-cover { display: block; overflow: hidden; border-radius: 4px; backgroun
 .form-error { color: #ffba9e; font-size: .85rem; }
 .reading-links { display: flex; align-items: center; gap: 14px; }
 .reading-deck { margin-bottom: 22px; }
-.book-feature .poster-frame app-book-cover { height: 100%; pointer-events: none; }
+.book-feature .poster-stack app-book-cover { height: 100%; pointer-events: none; }
 .book-deck-copy > p:not(.reason) { overflow-wrap: anywhere; }
 .book-deck-copy > p:not(.reason) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .book-details-link { display: block; width: fit-content; }
@@ -271,10 +272,6 @@ app-book-cover { display: block; overflow: hidden; border-radius: 4px; backgroun
 @media (prefers-reduced-motion: no-preference) {
   .feedback.has-feedback:not(.deck-feedback) { animation: ticket-in 150ms ease-out; }
   .feedback-copy { display: inline-block; animation: ticket-in 150ms ease-out; }
-  .poster-frame:not(.dragging, .leaving) { transition: transform 240ms cubic-bezier(.22,1.45,.44,1); }
-  .poster-frame { animation: card-in 180ms ease-out; }
   .choice-stamp { animation: ticket-in 140ms ease-out; }
   @keyframes ticket-in { from { opacity: .5; transform: translateY(3px); } }
-  @keyframes card-in { from { opacity: .78; scale: .96; } }
 }
-@media (prefers-reduced-motion: reduce) { .poster-frame { --tilt: 0deg !important; } }

@@ -126,7 +126,7 @@ export class CinemaState {
     }
   }
 
-  async act(title: Title, choice: Choice) {
+  async act(title: Title, choice: Choice, beforeCommit?: Promise<void>) {
     if (!this.ready() || this.editing()) return false;
     this.editing.set(true);
     this.editRevision++;
@@ -134,6 +134,7 @@ export class CinemaState {
     try {
       const previous = this.snapshot().undo;
       const library = await firstValueFrom(this.api.act(title, choice));
+      if (beforeCommit) await beforeCommit;
       this.snapshot.set(library);
       this.notice.set(`${FEEDBACK[choice]} · ${title.name}`);
       this.changes.next({ kind: 'edit', choice, token: library.undo });

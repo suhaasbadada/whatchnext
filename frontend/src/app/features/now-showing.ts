@@ -5,7 +5,7 @@ import { Subject, firstValueFrom, takeUntil, timer } from 'rxjs';
 import { Availability, CinemaApi, ContentMix, Deck, Pick, Provider, Title, deckExclusion, errorMessage, image, titleKey } from '../cinema-api';
 import { CinemaState, acceptsShortcut } from '../cinema-state';
 import { TitleMetadata } from '../title-metadata';
-import { DECK_ARROWS, DeckGesture, Direction } from './deck-gesture';
+import { DECK_ARROWS, DeckGesture, DeckSwipe, Direction } from './deck-gesture';
 
 const SWIPES = { left: 'skip', right: 'save', up: 'tonight', down: 'watched' } as const;
 type DeckChoice = (typeof SWIPES)[Direction];
@@ -276,14 +276,18 @@ export class NowShowing {
     await this.applyDecision(pick, choice);
   }
 
-  private async applyDecision(pick: Pick, choice: DeckChoice) {
+  private async applyDecision(pick: Pick, choice: DeckChoice, swipe?: DeckSwipe) {
     const previousToken = this.state.library().undo;
     const region = this.region();
     const provider = this.provider();
     const mix = this.mix();
-    if (await this.state.act(pick.title, choice)) {
-      const token = this.state.library().undo;
-      if (token && token !== previousToken) this.lastPick = { pick, token, region, provider, mix };
+    try {
+      if (await this.state.act(pick.title, choice, swipe?.exit)) {
+        const token = this.state.library().undo;
+        if (token && token !== previousToken) this.lastPick = { pick, token, region, provider, mix };
+      }
+    } finally {
+      if (this.current() === pick) swipe?.recover();
     }
   }
 
@@ -299,5 +303,14 @@ export class NowShowing {
 
   protected swipe(direction: Direction) {
     return this.decide(SWIPES[direction]);
+  }
+
+  protected dragChoice(swipe: DeckSwipe) {
+    const pick = this.current();
+    if (!pick || this.state.editing()) {
+      swipe.recover();
+      return;
+    }
+    void this.applyDecision(pick, SWIPES[swipe.direction], swipe);
   }
 }
