@@ -35,7 +35,8 @@ export interface Library {
   undo: string | null;
 }
 
-export interface Pick { title: Title; reason: string }
+export type ContentMix = 'auto' | 'indian' | 'global';
+export interface Pick { title: Title; reason: string; origin?: 'IN' | null; original_language?: string | null }
 export interface Deck { items: Pick[]; next_page: number | null }
 export interface Provider { id: number; name: string }
 export interface Availability { link: string | null; groups: { label: string; names: string[] }[] }
@@ -64,8 +65,10 @@ export class CinemaApi {
   search(q: string, kind: string, year: string) {
     return this.http.get<Title[]>('/api/search', { params: { q, ...(kind && { kind }), ...(year && { year }) } });
   }
-  showing(region: string, provider: string, page: number) {
-    return this.http.get<Deck>('/api/showing', { params: { region, page, ...(provider && { provider }) } });
+  showing(region: string, provider: string, page: number, mix: ContentMix = 'auto') {
+    return this.http.get<Deck>('/api/showing', { params: {
+      region, page, ...(provider && { provider }), ...(mix !== 'auto' && { mix }),
+    } });
   }
   providers(region: string) {
     return this.http.get<Provider[]>('/api/providers', { params: { region } });

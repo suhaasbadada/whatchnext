@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, TemplateRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
-import { Availability, CinemaApi, Deck, Pick, Provider, Title, deckExclusion, errorMessage, image, titleKey } from '../cinema-api';
+import { Availability, CinemaApi, ContentMix, Deck, Pick, Provider, Title, deckExclusion, errorMessage, image, titleKey } from '../cinema-api';
 import { CinemaState, acceptsShortcut } from '../cinema-state';
 import { TitleMetadata } from '../title-metadata';
 import { DECK_ARROWS, DeckGesture, Direction } from './deck-gesture';
@@ -12,6 +12,21 @@ type DeckChoice = (typeof SWIPES)[Direction];
 const CHOICE_LABELS = { skip: 'Skip', save: 'Save', tonight: 'Tonight', watched: 'Watched' };
 const REGIONS = { US: 'United States', IN: 'India', GB: 'United Kingdom', CA: 'Canada', AU: 'Australia' };
 type Region = keyof typeof REGIONS;
+const MIXES = { auto: 'Auto', indian: 'Indian', global: 'Global' };
+const PREFERENCES = 'whatchnext-showing-filters';
+
+function savedFilters(): { region: Region; provider: string; mix: ContentMix } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFERENCES) ?? '{}');
+    return {
+      region: Object.hasOwn(REGIONS, saved.region) ? saved.region : 'US',
+      provider: typeof saved.provider === 'string' && /^[1-9]\d{0,8}$/.test(saved.provider) ? saved.provider : '',
+      mix: Object.hasOwn(MIXES, saved.mix) ? saved.mix : 'auto',
+    };
+  } catch {
+    return { region: 'US', provider: '', mix: 'auto' };
+  }
+}
 
 @Component({
   selector: 'app-now-showing',
@@ -29,6 +44,8 @@ export class NowShowing {
   protected readonly image = image;
   protected readonly regions = REGIONS;
   protected readonly regionOptions = Object.entries(REGIONS);
+  protected readonly mixOptions = Object.entries(MIXES);
+  private readonly preferences = savedFilters();
 
   private readonly deck = signal<Pick[]>([]);
   protected readonly current = computed(() => this.deck().at(0));
@@ -41,8 +58,9 @@ export class NowShowing {
   protected readonly deckBusy = signal(false);
   protected readonly deckError = signal('');
   protected readonly exhausted = signal(false);
-  protected readonly region = signal<Region>('US');
-  protected readonly provider = signal('');
+  protected readonly region = signal<Region>(this.preferences.region);
+  protected readonly provider = signal(this.preferences.provider);
+  protected readonly mix = signal<ContentMix>(this.preferences.mix);
   protected readonly providers = signal<Provider[]>([]);
   protected readonly providerError = signal('');
   protected readonly showingAvailability = signal(false);
@@ -53,9 +71,13 @@ export class NowShowing {
   private providerRequest = 0;
   private availabilityRequest = 0;
   private nextPage: number | null = 1;
-  private lastPick: { pick: Pick; token: string; region: Region; provider: string } | null = null;
+  private lastPick: { pick: Pick; token: string; region: Region; provider: string; mix: ContentMix } | null = null;
 
   constructor() {
+    effect(() => {
+      const filters = { region: this.region(), provider: this.provider(), mix: this.mix() };
+      try { localStorage.setItem(PREFERENCES, JSON.stringify(filters)); } catch { /* Optional browser preference. */ }
+    });
     effect(() => {
       if (this.state.ready()) {
         untracked(() => {
@@ -94,7 +116,7 @@ export class NowShowing {
     const previous = this.lastPick;
     this.lastPick = null;
     if (!previous || previous.token !== token ||
-        previous.region !== this.region() || previous.provider !== this.provider() ||
+        previous.region !== this.region() || previous.provider !== this.provider() || previous.mix !== this.mix() ||
         deckExclusion(this.state.library())(previous.pick.title)) {
       this.resetDeck();
       return;
@@ -119,7 +141,7 @@ export class NowShowing {
     try {
       // An empty page of already processed titles is not the end of the catalog.
       for (let attempt = 0; attempt < 4 && this.nextPage !== null; attempt++) {
-        const batch: Deck = await firstValueFrom(this.api.showing(this.region(), this.provider(), this.nextPage));
+        const batch: Deck = await firstValueFrom(this.api.showing(this.region(), this.provider(), this.nextPage, this.mix()));
         if (request !== this.deckRequest) return;
         this.nextPage = batch.next_page;
         const blocked = deckExclusion(this.state.library());
@@ -155,12 +177,25 @@ export class NowShowing {
     this.resetDeck();
   }
 
+  protected changeMix(mix: ContentMix) {
+    this.mix.set(mix);
+    this.resetDeck();
+  }
+
+  protected changeProvider(provider: string) {
+    this.provider.set(provider);
+    this.resetDeck();
+  }
+
   protected async loadProviders() {
     const request = ++this.providerRequest;
     this.providerError.set('');
     try {
       const providers = await firstValueFrom(this.api.providers(this.region()));
-      if (request === this.providerRequest) this.providers.set(providers);
+      if (request !== this.providerRequest) return;
+      this.providers.set(providers);
+      const selected = this.provider();
+      if (selected && !providers.some(item => item.id.toString() === selected)) this.changeProvider('');
     } catch {
       if (request === this.providerRequest) this.providerError.set('Services unavailable. Retry');
     }
@@ -210,9 +245,10 @@ export class NowShowing {
     const previousToken = this.state.library().undo;
     const region = this.region();
     const provider = this.provider();
+    const mix = this.mix();
     if (await this.state.act(pick.title, choice)) {
       const token = this.state.library().undo;
-      if (token && token !== previousToken) this.lastPick = { pick, token, region, provider };
+      if (token && token !== previousToken) this.lastPick = { pick, token, region, provider, mix };
     }
   }
 

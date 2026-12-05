@@ -110,8 +110,8 @@ class RecommendationTest(unittest.TestCase):
 
         history = [entry(1, "Science", [878]), entry(2, "Comedy show", [35], kind="tv")]
         with patch.object(recommendations, "tmdb_get", side_effect=upstream):
-            first = recommendations.showing({"entries": history, "excluded": []}, "IN", 8, 1)
-            next_batch = recommendations.showing({"entries": history, "excluded": []}, "IN", 8, 2)
+            first = recommendations.showing({"entries": history, "excluded": []}, "IN", 8, 1, "global")
+            next_batch = recommendations.showing({"entries": history, "excluded": []}, "IN", 8, 2, "global")
         self.assertEqual(sum(calls.values()), 6)
         self.assertTrue(all(count == 1 for count in calls.values()))
         self.assertEqual(first["items"][0]["title"].name, "Filtered Sci-Fi")
@@ -153,3 +153,85 @@ class RecommendationTest(unittest.TestCase):
         with patch.object(recommendations, "tmdb_get", return_value=envelope(results)):
             picks = recommendations.showing(history, "US", None, 1)["items"]
         self.assertEqual({pick["title"].key for pick in picks}, {"movie:42", "movie:43", "tv:44", "movie:5"})
+
+    def test_india_auto_has_a_real_movie_and_tv_lane_even_without_a_service(self):
+        calls = []
+
+        def upstream(path, **params):
+            calls.append((path, params))
+            if path == "trending/all/week":
+                return envelope([row(90, "World Series", [18], kind="tv"), row(91, "World Film", [28])], pages=3)
+            self.assertEqual(params["with_origin_country"], "IN")
+            self.assertNotIn("watch_region", params)
+            kind = path.split("/")[-1]
+            language = params.get("with_original_language")
+            if language:
+                num = ["te", "ta", "ml", "kn", "en", "hi"].index(language) + 10
+                return envelope([row(num, "Title " + language, [9648], kind=kind, language=language)], pages=3)
+            return envelope([
+                row(1 if kind == "movie" else 2, "Hindi " + kind, [35], kind=kind, language="hi"),
+                {**row(94, "Foreign", [35], kind=kind), "origin_country": ["GB"]},
+                row(95, "Unreleased", [35], kind=kind, year="2099"),
+            ], pages=3)
+
+        empty = {"entries": [], "excluded": []}
+        with patch.object(recommendations, "tmdb_get", side_effect=upstream):
+            auto = recommendations.showing(empty, "IN", None, 1)["items"]
+            indian = recommendations.showing(empty, "IN", None, 2, "indian")["items"]
+            global_deck = recommendations.showing(empty, "IN", None, 1, "global")["items"]
+        lane = [pick for pick in auto if pick["origin"] == "IN"]
+        self.assertEqual(len(lane), 4)
+        self.assertEqual({pick["title"].type for pick in lane}, {"movie", "tv"})
+        self.assertTrue({"Telugu", "Tamil", "Malayalam"} <= {pick["original_language"] for pick in lane})
+        self.assertTrue({"Kannada", "English", "Hindi"} <= {pick["original_language"] for pick in indian})
+        self.assertTrue(all(pick["origin"] == "IN" for pick in indian))
+        self.assertTrue(all(pick["origin"] is None for pick in global_deck))
+        self.assertNotIn("Foreign", {pick["title"].name for pick in lane + indian})
+        self.assertEqual(len(calls), 12)
+
+    def test_india_service_personalizes_by_actual_history_and_keeps_eligibility(self):
+        calls = []
+        dramas = [row(31, "Global Drama", [18], kind="tv")]
+        baseline = [row(29, "Hindi Drama", [18], language="hi"), row(30, "Tamil Drama", [18], kind="tv", language="ta")]
+
+        def upstream(path, **params):
+            calls.append(params)
+            self.assertEqual((params["watch_region"], params["with_watch_providers"]), ("IN", 8))
+            self.assertEqual(params["with_watch_monetization_types"], "flatrate|free|ads")
+            kind = path.split("/")[-1]
+            self.assertIn("primary_release_date.lte" if kind == "movie" else "first_air_date.lte", params)
+            if params.get("with_origin_country") != "IN":
+                return envelope([item for item in dramas if item["media_type"] == kind])
+            if params.get("with_keywords") == 91:
+                return envelope([row(22, "Telugu political history", [18], language="te")])
+            if params.get("with_keywords") == 92:
+                return envelope([row(23, "Malayalam sea story", [18], language="ml")])
+            language = params.get("with_original_language")
+            if language == "te":
+                return envelope([row(24, "Telugu Related", [18], language="te")])
+            if language == "ml":
+                return envelope([row(25, "Malayalam Related", [18], language="ml")])
+            if language:
+                return envelope([])
+            return envelope([item for item in baseline if item["media_type"] == kind])
+
+        def history(language):
+            seed = entry(12 if language == "te" else 13, "Seed title", [18])
+            seed["title"]["language"] = language
+            return {"entries": [seed], "excluded": []}
+
+        def evidence(title):
+            return ({91: "political history"}, {"movie:24"}) if title.language == "te" else (
+                {92: "coastal village"}, {"movie:25"}
+            )
+
+        with patch.object(recommendations, "tmdb_get", side_effect=upstream), \
+             patch.object(recommendations, "seed_evidence", side_effect=evidence) as lookup:
+            te = recommendations.showing(history("te"), "IN", 8, 1)["items"]
+            ml = recommendations.showing(history("ml"), "IN", 8, 1)["items"]
+            self.assertEqual(lookup.call_count, 2)
+        self.assertEqual(len(calls), 16)
+        self.assertEqual(te[0]["title"].name, "Telugu political history")
+        self.assertEqual(ml[0]["title"].name, "Malayalam sea story")
+        self.assertIn("shares the TMDB topic “political history”", te[0]["reason"])
+        self.assertTrue(any("related to Seed title on TMDB" in pick["reason"] for pick in te))

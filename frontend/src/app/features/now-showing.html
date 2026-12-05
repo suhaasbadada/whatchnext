@@ -5,15 +5,20 @@
       <h2 id="showing-title">Now <em>showing.</em></h2>
     </div>
     <div class="availability-filters">
-      <label>Country
-        <select aria-label="Availability country" [value]="region()" (change)="changeRegion($any($event.target).value)">
-          @for (region of regionOptions; track region[0]) { <option [value]="region[0]">{{ region[1] }}</option> }
+      <label>Availability country
+        <select aria-label="Availability country" (change)="changeRegion($any($event.target).value)">
+          @for (option of regionOptions; track option[0]) { <option [value]="option[0]" [selected]="region() === option[0]">{{ option[1] }}</option> }
         </select>
       </label>
       <label>Service
-        <select aria-label="Streaming service" [value]="provider()" (change)="provider.set($any($event.target).value); resetDeck()">
-          <option value="">Any service</option>
-          @for (option of providers(); track option.id) { <option [value]="option.id">{{ option.name }}</option> }
+        <select aria-label="Streaming service" (change)="changeProvider($any($event.target).value)">
+          <option value="" [selected]="!provider()">Any service</option>
+          @for (option of providers(); track option.id) { <option [value]="option.id" [selected]="provider() === option.id.toString()">{{ option.name }}</option> }
+        </select>
+      </label>
+      <label>Content mix
+        <select aria-label="Content mix" (change)="changeMix($any($event.target).value)">
+          @for (option of mixOptions; track option[0]) { <option [value]="option[0]" [selected]="mix() === option[0]">{{ option[1] }}</option> }
         </select>
       </label>
       @if (providerError()) { <button type="button" class="text-button provider-retry" (click)="loadProviders()">{{ providerError() }}</button> }
@@ -42,8 +47,11 @@
           }
         </div>
         <div class="feature-copy">
-          <div class="feature-label"><span></span>{{ provider() ? 'STREAMING DISCOVERY' : 'FEATURE PRESENTATION' }}</div>
-          <div class="title-meta">{{ pick.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ pick.title.year || 'YEAR UNLISTED' }}</div>
+          <div class="title-meta">
+            {{ pick.title.type === 'tv' ? 'TV SERIES' : 'MOVIE' }} · {{ pick.title.year || 'YEAR UNLISTED' }}
+            @if (pick.origin === 'IN') { · INDIA }
+            @if (pick.original_language) { · {{ pick.original_language }} }
+          </div>
           <h3>{{ pick.title.name }}</h3>
           <app-title-metadata [title]="pick.title" />
           @if (pick.title.overview) { <p class="synopsis">{{ pick.title.overview }}</p> }
@@ -81,7 +89,11 @@
     <ng-container [ngTemplateOutlet]="feedback()" />
   </article>
   <div class="deck-caption">
-    <span>{{ provider() ? 'Filtered to offers listed for this service.' : 'Streaming availability is separate from discovery.' }} Skip only hides a title.</span>
+    <span>
+      @if (mix() === 'indian') { Indian films and series. }
+      @else if (mix() === 'auto' && region() === 'IN') { Indian films and series mixed with worldwide picks. }
+      {{ provider() ? 'Filtered to offers listed for this service.' : 'Check Where to watch for availability.' }}
+    </span>
     <span class="keyboard-hint"><kbd>←</kbd> Skip <kbd>↑</kbd> Tonight <kbd>→</kbd> Save <kbd>↓</kbd> Watched</span>
     <span class="swipe-hint">Swipe the poster: ← skip · ↑ tonight · → save · ↓ watched</span>
   </div>

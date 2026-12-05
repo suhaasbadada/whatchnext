@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from typing import Annotated
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
@@ -84,9 +85,9 @@ def search(q: Annotated[str, Query(min_length=1, max_length=160)], kind: MediaTy
 
 @app.get("/api/showing")
 def showing(user: Profile, region: Region, provider: Annotated[int | None, Query(gt=0)] = None,
-            page: Annotated[int, Query(ge=1, le=500)] = 1):
+            page: Annotated[int, Query(ge=1, le=500)] = 1, mix: Literal["auto", "indian", "global"] = "auto"):
     initial = library.state(user)
-    deck = recommendations.showing(initial, region, provider, page)
+    deck = recommendations.showing(initial, region, provider, page, mix)
     # A library edit may commit while the provider request is in flight.
     latest = library.state(user)
     if initial["excluded"] != latest["excluded"] or initial["excluded_equivalents"] != latest["excluded_equivalents"]:
