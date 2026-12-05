@@ -1,16 +1,17 @@
-import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
 import { errorMessage } from '../cinema-api';
 import { CinemaState, acceptsShortcut } from '../cinema-state';
-import { Book, BookApi, NextRead, ReadingEntry, ReadingStatus } from './book-api';
+import { Book, BookApi, ReadingDecision, ReadingEntry, ReadingStatus } from './book-api';
 import { BookCover } from './book-cover';
+import { BookDeck } from './book-deck';
 
 const LABELS = { to_read: 'Want to read', reading: 'Reading', read: 'Read' };
 
 @Component({
   selector: 'app-books-view',
-  imports: [BookCover],
+  imports: [BookCover, BookDeck],
   templateUrl: './books-view.html',
   host: { '(window:keydown)': 'shortcut($event)' },
 })
@@ -19,6 +20,9 @@ export class BooksView {
   private readonly state = inject(CinemaState);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('bookQuery');
   private readonly requests = new Subject<string>();
+  private readonly channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('whatchnext-books');
+  private refreshQueued = false;
+  private syncing = false;
   private shelfRead = 0;
   protected readonly labels = LABELS;
   protected readonly shelves = ['to_read', 'reading', 'read'] as const;
@@ -42,13 +46,19 @@ export class BooksView {
   protected readonly loaded = signal(false);
   protected readonly loadingShelf = signal(false);
   protected readonly editing = signal(false);
+  protected readonly deckEditing = signal(false);
+  protected readonly deckSnapshot = signal<ReadingDecision | null>(null);
   protected readonly notice = signal('');
   protected readonly editError = signal('');
-  protected readonly nextRead = signal<NextRead | null>(null);
-  protected readonly nextBusy = signal(false);
-  protected readonly nextError = signal('');
 
   constructor() {
+    const refresh = () => { if (this.loaded() && this.state.panel() === 'books') void this.syncDeck(); };
+    if (this.channel) this.channel.onmessage = refresh;
+    window.addEventListener('focus', refresh);
+    inject(DestroyRef).onDestroy(() => {
+      this.channel?.close();
+      window.removeEventListener('focus', refresh);
+    });
     effect(() => {
       if (this.state.panel() === 'books' && this.state.ready()) {
         untracked(() => void this.loadShelf());
@@ -71,7 +81,7 @@ export class BooksView {
   }
 
   protected async loadShelf() {
-    if (this.editing() || this.loadingShelf()) return;
+    if (this.editing() || this.deckEditing() || this.loadingShelf()) return;
     const request = ++this.shelfRead;
     this.shelfError.set('');
     this.loadingShelf.set(true);
@@ -125,13 +135,14 @@ export class BooksView {
   }
 
   protected async edit(book: Book, status: ReadingStatus | 'remove') {
-    if (!this.loaded() || this.editing()) return false;
+    if (!this.loaded() || this.editing() || this.deckEditing()) return false;
     this.shelfRead++;
     this.editError.set('');
     this.editing.set(true);
     try {
       this.entries.set(await firstValueFrom(this.api.edit(book, status)));
-      this.nextRead.set(null);
+      this.channel?.postMessage('changed');
+      this.refreshQueued = true;
       this.notice.set(`${status === 'remove' ? 'Removed from shelf' : LABELS[status]} · ${book.title}`);
       const input = this.searchInput()?.nativeElement;
       if (input && document.activeElement === input) input.select();
@@ -141,21 +152,40 @@ export class BooksView {
       return false;
     } finally {
       this.editing.set(false);
+      if (this.refreshQueued) void this.syncDeck();
     }
   }
 
-  protected async findNext() {
-    if (this.nextBusy()) return;
+  protected updateFromDeck(result: ReadingDecision) {
+    this.shelfRead++;
+    this.entries.set(result.entries);
+    this.channel?.postMessage('changed');
+  }
+
+  protected setDeckEditing(editing: boolean) {
+    this.deckEditing.set(editing);
+    if (!editing && this.refreshQueued) void this.syncDeck();
+  }
+
+  private async syncDeck() {
+    this.refreshQueued = true;
+    if (this.editing() || this.deckEditing() || this.syncing) return;
+    this.refreshQueued = false;
+    this.syncing = true;
     const revision = this.shelfRead;
-    this.nextError.set('');
-    this.nextBusy.set(true);
     try {
-      const next = await firstValueFrom(this.api.next());
-      if (revision === this.shelfRead) this.nextRead.set(next);
-    } catch (error) {
-      this.nextError.set(errorMessage(error, 'Could not find a next read.'));
+      const snapshot = await firstValueFrom(this.api.deckState());
+      if (revision !== this.shelfRead || this.editing() || this.deckEditing()) {
+        this.refreshQueued = true;
+      } else if (!this.refreshQueued) {
+        this.entries.set(snapshot.entries);
+        this.deckSnapshot.set(snapshot);
+      }
+    } catch {
+      // The next focus or tab notification can retry.
     } finally {
-      this.nextBusy.set(false);
+      this.syncing = false;
+      if (this.refreshQueued && !this.editing() && !this.deckEditing()) void this.syncDeck();
     }
   }
 

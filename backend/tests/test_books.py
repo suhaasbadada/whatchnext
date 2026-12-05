@@ -61,13 +61,32 @@ class BooksTest(unittest.TestCase):
         book = {"id": "OL125W", "title": "A Book", "authors": ["An Author"]}
         results = {"docs": [doc("OL125W"), doc("OL127W", "Another Book"), doc("OL128W", author="Someone Else")]}
         with patch.object(books, "open_library_search", return_value=results) as lookup, self.client() as client:
-            self.assertEqual(client.get("/api/books/next").json()["books"], [])
-            lookup.assert_not_called()
+            starter = client.get("/api/books/next").json()
+            self.assertEqual(starter["subject"], "fiction")
+            self.assertEqual(len(starter["books"]), 3)
+            lookup.assert_called_once_with(subject="fiction", page=1)
+            lookup.reset_mock()
             client.post("/api/books/shelf", json={"book": book, "status": "reading"}).raise_for_status()
             found = client.get("/api/books/next").json()
             self.assertEqual(found["author"], "An Author")
             self.assertEqual([book["id"] for book in found["books"]], ["OL127W"])
             lookup.assert_called_once_with(author='"An" "Author"')
+
+    def test_book_deck_pass_status_and_undo_stay_out_of_cinema_history(self):
+        book = {"id": "OL125W", "title": "A Book"}
+        with patch.object(books, "open_library_search", return_value={"docs": [doc("OL125W")]}), self.client() as client:
+            initial = client.get("/api/state").json()
+            for choice in ("pass", "to_read", "reading", "read"):
+                self.assertEqual(client.get("/api/books/next").json()["books"][0]["id"], book["id"])
+                result = client.post("/api/books/deck/action", json={"book": book, "choice": choice})
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(client.get("/api/books/next").json()["books"], [])
+                self.assertEqual(client.post("/api/books/deck/action", json={"book": book, "choice": choice}).status_code, 409)
+                self.assertEqual([e["status"] for e in result.json()["entries"]], [] if choice == "pass" else [choice])
+                undone = client.post("/api/books/deck/undo", json={"token": result.json()["undo"]})
+                self.assertEqual(undone.json()["restored"]["id"], book["id"])
+                self.assertEqual(undone.json()["excluded"], [])
+            self.assertEqual(client.get("/api/state").json(), initial)
 
     def test_open_library_uses_identified_cached_provider(self):
         with patch.object(provider, "_get", return_value={"docs": [doc("OL125W")]}) as upstream, self.client():

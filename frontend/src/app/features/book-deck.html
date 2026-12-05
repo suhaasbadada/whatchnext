@@ -1,0 +1,54 @@
+<section aria-labelledby="next-read-title" class="reading-deck" (keydown)="shortcut($event)">
+  <div class="archive-heading"><div><span class="eyebrow">ANOTHER CHAPTER</span><h2 id="next-read-title">Next Read</h2></div></div>
+  <article class="feature book-feature">
+    @if (current(); as pick) {
+      <div class="feature-content">
+        <div class="poster-stack">
+          <div class="poster-back poster-back-far" aria-hidden="true"></div>
+          <div class="poster-back poster-back-near" aria-hidden="true"></div>
+          @for (book of [pick.book]; track book.id) {
+            <div class="poster-frame" deckGesture #gesture="deckGesture" [locked]="editing() || locked()" (swiped)="swipe($event)">
+              <app-book-cover [cover]="book.cover" />
+              @if (gesture.direction(); as direction) {
+                <span class="choice-stamp" [attr.data-choice]="tones[choices[direction]]" aria-hidden="true">{{ labels[choices[direction]] }}</span>
+              }
+            </div>
+          }
+        </div>
+        <div class="feature-copy book-deck-copy">
+          <h3>{{ pick.book.title }}</h3>
+          <p>{{ pick.book.authors.join(', ') || 'Author unlisted' }} @if (pick.book.year) { · {{ pick.book.year }} }</p>
+          <p class="reason">{{ pick.reason }}</p>
+          <a class="text-button book-details-link" [href]="'https://openlibrary.org/works/' + pick.book.id" target="_blank" rel="noopener noreferrer">Full details on Open Library ↗</a>
+        </div>
+      </div>
+    } @else {
+      <div class="feature-content stage-placeholder">
+        <div class="deck-empty">
+          @if (busy()) { <p role="status">Finding your next read…</p> }
+          @else if (exhausted()) { <p role="status">No more books in this round. You can still search Open Library above.</p> }
+          @else {
+            <p>{{ started() ? 'Ready for another batch?' : 'Browse a stack of books from your authors or the Open Library catalog.' }}</p>
+            <button type="button" class="button" [attr.aria-disabled]="locked()" (click)="load()">{{ started() ? 'Keep looking' : 'Start Next Read' }}</button>
+          }
+        </div>
+      </div>
+    }
+    <div class="feature-actions">
+      <div class="decision-buttons">
+        <button type="button" class="button decision" data-choice="skip" aria-keyshortcuts="ArrowLeft" [attr.aria-disabled]="unavailable()" (click)="decide('pass')"><span aria-hidden="true">←</span> Pass</button>
+        <button type="button" class="button decision" data-choice="tonight" aria-keyshortcuts="ArrowUp" [attr.aria-disabled]="unavailable()" (click)="decide('reading')"><span aria-hidden="true">↑</span> Reading</button>
+        <button type="button" class="button decision" data-choice="save" aria-keyshortcuts="ArrowRight" [attr.aria-disabled]="unavailable()" (click)="decide('to_read')"><span aria-hidden="true">→</span> Want to read</button>
+        <button type="button" class="button decision" data-choice="watched" aria-keyshortcuts="ArrowDown" [attr.aria-disabled]="unavailable()" (click)="decide('read')"><span aria-hidden="true">↓</span> Already read</button>
+      </div>
+    </div>
+    <div class="feedback deck-feedback">
+      <div class="feedback-message">
+        @if (error()) { <span class="error" role="alert">{{ error() }}</span> }
+        @else { <span role="status">@for (message of [notice()]; track message) { <span class="feedback-copy" [title]="message">{{ message }}</span> }</span> }
+      </div>
+      <button type="button" class="text-button" [attr.aria-disabled]="!undoToken() || editing() || locked()" (click)="undo()">↶ Undo</button>
+    </div>
+  </article>
+  <p class="deck-caption">Drag the cover, or use the arrow keys while focused in Next Read.</p>
+</section>

@@ -7,11 +7,12 @@ WhatchNext is a private, loopback-only movie, TV, and reading journal. Keep chan
 - `backend/app/main.py`: FastAPI routes, profile cookie, startup, and static UI hosting.
 - `backend/app/catalog.py`: search, title ranking and normalization, the scoped Telugu alias fallback, regional provider menus, and availability projections.
 - `backend/app/provider.py`: the only outbound TMDB, Telugu Wikipedia, and Open Library request boundary. `catalog_cache.py` handles persistent caching and concurrent request coalescing.
-- `backend/app/books.py`: Open Library work search, an independent `reading_shelf` table keyed by profile and work ID, and an explicit one-author Next Read lookup. Book edits never modify cinema tables or cinema Undo.
+- `backend/app/books.py`: Open Library work search, an independent `reading_shelf` table keyed by profile and work ID, and Next Read candidate sourcing from a recent author or rotating subjects. Next Read passes and its one-step Undo are persisted in separate reading tables. Book edits never modify cinema tables or cinema Undo.
 - `backend/app/library.py`: per-profile SQLite edits, Undo, and background-friendly legacy rating batches. Its `title_metadata` table is a local projection for the library, independent of provider response caching. Do not rewrite saved titles or Undo snapshots to fill ratings.
 - `backend/app/recommendations.py`: bounded discovery from trending and taste-targeted sources; `taste.py` models library signals, ranks for quality and affinity, and diversifies the slate. Keep provider filters on all filtered sources; only base feeds drive pagination.
 - `backend/app/title_identity.py`: conservative deck-only duplicate matching. Exact media kind and TMDB ID always win; aliases need a matching name, year, and independent release, poster, or synopsis evidence. Library rows and Undo are never merged. Profile-specific state and deck responses are private and non-cacheable, and open tabs invalidate their local library state after edits.
 - `frontend/src/app/features/`: Quick Log, Now Showing, My Library/Tonight, and Books own their views and interactions. `cinema-state.ts` owns navigation and shared cinema mutations, `cinema-api.ts` and `book-api.ts` keep the HTTP models separate, and `title-metadata.ts` renders shared cinema ratings and genre labels. `frontend/src/styles.css` holds the visual design and responsive rules.
+- `frontend/src/app/features/deck-gesture.ts`: pointer capture, directional drag, tilt, spring-back, and motion preference shared by Now Showing and Next Read. Reserve stage, controls and feedback dimensions during loads and edits; keep full cinema details and availability in native dialogs.
 
 ## Run and verify
 
