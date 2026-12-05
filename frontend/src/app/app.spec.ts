@@ -185,4 +185,31 @@ describe('App', () => {
     expect(button.getAttribute('aria-disabled')).toBe('false');
     http.verify();
   });
+
+  it('restores independent availability and content settings when option lists arrive', async () => {
+    const key = 'whatchnext-showing-filters';
+    const previous = localStorage.getItem(key);
+    localStorage.setItem(key, JSON.stringify({ region: 'IN', provider: '8', mix: 'indian' }));
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    try {
+      fixture.detectChanges();
+      http.expectOne('/api/state').flush({ entries: [], excluded: [], undo: null });
+      await Promise.resolve();
+      fixture.detectChanges();
+      http.expectOne('/api/showing?region=IN&page=1&provider=8&mix=indian').flush({ items: [], next_page: null });
+      http.expectOne('/api/providers?region=IN').flush([{ id: 8, name: 'Netflix' }]);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      expect(page.querySelector<HTMLSelectElement>('[aria-label="Availability country"]')?.value).toBe('IN');
+      expect(page.querySelector<HTMLSelectElement>('[aria-label="Content mix"]')?.value).toBe('indian');
+      expect(page.querySelector<HTMLSelectElement>('[aria-label="Streaming service"]')?.value).toBe('8');
+      http.verify();
+    } finally {
+      fixture.destroy();
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
 });
