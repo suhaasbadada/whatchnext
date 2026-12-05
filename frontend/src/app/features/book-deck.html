@@ -5,9 +5,11 @@
       <div class="feature-content">
         <div class="poster-stack">
           <div class="poster-back poster-back-far" aria-hidden="true"></div>
-          <div class="poster-back poster-back-near" aria-hidden="true"></div>
+          <div class="poster-back poster-back-near" aria-hidden="true">
+            @if (queued(); as upNext) { <app-book-cover [cover]="upNext.book.cover" /> }
+          </div>
           @for (book of [pick.book]; track book.id) {
-            <div class="poster-frame" deckGesture #gesture="deckGesture" [locked]="editing() || locked()" (swiped)="swipe($event)">
+            <div class="poster-frame" deckGesture #gesture="deckGesture" [locked]="editing() || locked()" (swiped)="dragChoice($event)">
               <app-book-cover [cover]="book.cover" />
               @if (gesture.direction(); as direction) {
                 <span class="choice-stamp" [attr.data-choice]="tones[choices[direction]]" aria-hidden="true">{{ labels[choices[direction]] }}</span>

@@ -5,7 +5,7 @@ import { errorMessage } from '../cinema-api';
 import { acceptsShortcut } from '../cinema-state';
 import { Book, BookApi, NextRead, ReadingChoice, ReadingDecision, ReadingEntry } from './book-api';
 import { BookCover } from './book-cover';
-import { DECK_ARROWS, DeckGesture, Direction } from './deck-gesture';
+import { DECK_ARROWS, DeckGesture, DeckSwipe, Direction } from './deck-gesture';
 
 const CHOICES = { left: 'pass', right: 'to_read', up: 'reading', down: 'read' } as const;
 const LABELS = { pass: 'Pass', to_read: 'Want to read', reading: 'Reading', read: 'Already read' };
@@ -29,7 +29,9 @@ export class BookDeck {
   protected readonly choices = CHOICES;
   protected readonly tones = TONES;
   protected readonly queue = signal<BookPick[]>([]);
-  protected readonly current = computed(() => this.queue().find(item => !this.onShelf().has(item.book.id)));
+  private readonly available = computed(() => this.queue().filter(item => !this.onShelf().has(item.book.id)));
+  protected readonly current = computed(() => this.available().at(0));
+  protected readonly queued = computed(() => this.available().at(1));
   protected readonly started = signal(false);
   protected readonly busy = signal(false);
   protected readonly editing = signal(false);
@@ -94,11 +96,16 @@ export class BookDeck {
     const pick = this.current();
     if (!pick || this.unavailable()) return;
     this.gesture()?.reset();
+    await this.applyDecision(pick, choice);
+  }
+
+  private async applyDecision(pick: BookPick, choice: ReadingChoice, swipe?: DeckSwipe) {
     this.editing.set(true);
     this.editingChanged.emit(true);
     this.error.set('');
     try {
       const result = await firstValueFrom(this.api.decide(pick.book, choice));
+      if (swipe) await swipe.exit;
       this.update(result);
       this.shelfChanged.emit(result);
       this.previous = pick;
@@ -113,6 +120,7 @@ export class BookDeck {
         this.queue.update(items => items.filter(item => item.book.id !== pick.book.id));
       }
     } finally {
+      if (this.current() === pick) swipe?.recover();
       this.editing.set(false);
       this.editingChanged.emit(false);
     }
@@ -153,6 +161,15 @@ export class BookDeck {
   }
 
   protected swipe(direction: Direction) { return this.decide(CHOICES[direction]); }
+
+  protected dragChoice(swipe: DeckSwipe) {
+    const pick = this.current();
+    if (!pick || this.editing() || this.locked()) {
+      swipe.recover();
+      return;
+    }
+    void this.applyDecision(pick, CHOICES[swipe.direction], swipe);
+  }
 
   protected shortcut(event: KeyboardEvent) {
     if (event.key in DECK_ARROWS && acceptsShortcut(event)) {
