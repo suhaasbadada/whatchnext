@@ -90,6 +90,20 @@ class LocalLibraryTest(unittest.TestCase):
                     deck = client.get("/api/showing?region=US").json()
         self.assertEqual([item["title"]["id"] for item in deck["items"]], [456])
 
+    def test_deck_retries_same_page_if_concurrent_library_edit_empties_final_slate(self):
+        with self.client() as client:
+            client.get("/api/state")
+            with self.client(dict(client.cookies)) as tab:
+                def upstream(_path, **_params):
+                    tab.post("/api/actions", json={"title": title(123), "choice": "watched"}).raise_for_status()
+                    return {"total_pages": 1, "results": [{"id": 123, "media_type": "movie", "title": "Pending title"}]}
+
+                with patch.object(recommendations, "tmdb_get", side_effect=upstream):
+                    first = client.get("/api/showing?region=US").json()
+                    latest = client.get("/api/showing?region=US").json()
+        self.assertEqual(first, {"items": [], "next_page": 1})
+        self.assertEqual(latest, {"items": [], "next_page": None})
+
     def test_movie_and_tv_results_use_upstream_votes_and_known_genres(self):
         movie = catalog.convert({
             "id": 1, "title": "Movie", "genre_ids": [28, 999999, 28],

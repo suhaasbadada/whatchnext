@@ -22,7 +22,7 @@ export class CinemaState {
   private readonly api = inject(CinemaApi);
   private readonly changes = new Subject<
     { kind: 'edit'; choice: Choice; token: string | null } | { kind: 'undo'; token: string } |
-    { kind: 'sync'; refreshDeck: boolean }
+    { kind: 'sync' }
   >();
   private readonly channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('whatchnext-library');
   private refreshing = false;
@@ -116,14 +116,7 @@ export class CinemaState {
       if (library.undo !== previous.undo || library.excluded.join(',') !== previous.excluded.join(',') ||
           (library.excluded_equivalents ?? []).join(',') !== (previous.excluded_equivalents ?? []).join(',')) {
         if (library.undo !== previous.undo) this.notice.set('');
-        const excluded = new Set(library.excluded);
-        const flags = (state: Library) => JSON.stringify(state.entries.map(entry =>
-          [titleKey(entry.title), entry.status, entry.loved, entry.tonight],
-        ));
-        this.changes.next({
-          kind: 'sync',
-          refreshDeck: flags(library) !== flags(previous) || previous.excluded.some(key => !excluded.has(key)),
-        });
+        this.changes.next({ kind: 'sync' });
       }
     } catch {
       // Keep the last confirmed library; the next focus or broadcast can retry.

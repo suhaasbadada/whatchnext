@@ -13,6 +13,9 @@
       <label>Service
         <select aria-label="Streaming service" (change)="changeProvider($any($event.target).value)">
           <option value="" [selected]="!provider()">Any service</option>
+          @if (provider() && !hasSelectedProvider()) {
+            <option [value]="provider()" [selected]="true">Selected service (#{{ provider() }})</option>
+          }
           @for (option of providers(); track option.id) { <option [value]="option.id" [selected]="provider() === option.id.toString()">{{ option.name }}</option> }
         </select>
       </label>
@@ -64,12 +67,17 @@
           @if (!state.ready() || deckBusy()) {
             <span class="eyebrow">THE CURTAIN IS RISING</span>
             <p role="status">{{ state.loadError() ? 'Your deck needs a local library connection.' : 'Finding your next feature…' }}</p>
+          } @else if (deckError()) {
+            <p role="status">{{ deckError() }}</p>
+            <button type="button" class="button" (click)="resumeDeck()">Retry</button>
+          } @else if (scanPaused()) {
+            <p role="status">Still more to search in this selection.</p>
+            <button type="button" class="button" (click)="resumeDeck()">Continue looking</button>
           } @else if (exhausted()) {
             <span class="eyebrow">END OF THIS PROGRAM</span>
-            <p role="status">No unseen titles left in this selection. Try another service or come back for a new lineup.</p>
+            <p role="status">You’re caught up with this selection. Try another filter or check back for a new lineup.</p>
           } @else {
-            <p role="status">{{ deckError() || 'No unseen titles in this batch.' }}</p>
-            <button type="button" class="button" (click)="loadDeck()">{{ deckError() ? 'Retry' : 'Keep looking' }}</button>
+            <p role="status">Finding your next feature…</p>
           }
         </div>
       </div>

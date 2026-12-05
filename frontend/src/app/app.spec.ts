@@ -77,7 +77,7 @@ describe('App', () => {
     http.verify();
   });
 
-  it('drops a cached alias after another tab updates the library, and rejects an older deck response', async () => {
+  it('filters an in-flight alias against changes from another tab before presenting the card', async () => {
     const fixture = TestBed.createComponent(App);
     const http = TestBed.inject(HttpTestingController);
     const saved = {
@@ -100,9 +100,7 @@ describe('App', () => {
       excluded: ['movie:1'], excluded_equivalents: ['confirmed-match'], undo: 'from-other-tab',
     });
     await fixture.whenStable();
-    const freshDeck = http.expectOne('/api/showing?region=US&page=1');
-    freshDeck.flush({ items: [pick(alias), pick(remake)], next_page: null });
-    oldDeck.flush({ items: [pick(alias)], next_page: null });
+    oldDeck.flush({ items: [pick(alias), pick(remake)], next_page: null });
     await fixture.whenStable();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
@@ -208,6 +206,93 @@ describe('App', () => {
       http.verify();
     } finally {
       fixture.destroy();
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
+
+  it('walks past four empty pages, then keeps the cursor after a positive action', async () => {
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    const library = { entries: [], excluded: [], undo: null };
+    fixture.detectChanges();
+    http.expectOne('/api/state').flush(library);
+    await Promise.resolve();
+    fixture.detectChanges();
+    http.expectOne('/api/providers?region=US').flush([]);
+
+    jasmine.clock().install();
+    try {
+      for (let page = 1; page <= 5; page++) {
+        http.expectOne(`/api/showing?region=US&page=${page}`).flush({ items: [], next_page: page + 1 });
+        await Promise.resolve();
+        http.expectNone(`/api/showing?region=US&page=${page + 1}`);
+        jasmine.clock().tick(1500);
+        await Promise.resolve();
+      }
+      const title = {
+        id: 4, type: 'movie', name: 'Found after five pages', original: '', year: '2020',
+        poster: null, backdrop: null, overview: '',
+      };
+      http.expectOne('/api/showing?region=US&page=6').flush({ items: [{ title, reason: 'Trending' }], next_page: 7 });
+      await Promise.resolve();
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      expect(page.querySelector('.feature h3')?.textContent).toBe(title.name);
+      page.querySelector<HTMLButtonElement>('.decision[data-choice="save"]')!.click();
+      http.expectOne('/api/actions').flush({ entries: [], excluded: ['movie:4'], undo: 'save' });
+      await Promise.resolve();
+      http.expectNone('/api/showing?region=US&page=1');
+      http.expectOne('/api/showing?region=US&page=7').flush({ items: [], next_page: 7 });
+      await Promise.resolve();
+      jasmine.clock().tick(1500);
+      await Promise.resolve();
+      http.expectOne('/api/showing?region=US&page=7').flush({ items: [], next_page: 7 });
+      await Promise.resolve();
+      fixture.detectChanges();
+      expect(page.querySelector('.stage-placeholder')?.textContent).toContain('The catalog did not advance.');
+      http.verify();
+    } finally {
+      fixture.destroy();
+      jasmine.clock().uninstall();
+    }
+  });
+
+  it('pauses at the automatic search budget without exhausting or changing the selected service', async () => {
+    const key = 'whatchnext-showing-filters';
+    const previous = localStorage.getItem(key);
+    localStorage.setItem(key, JSON.stringify({ region: 'IN', provider: '8', mix: 'indian' }));
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    const showing = (page: number) => `/api/showing?region=IN&page=${page}&provider=8&mix=indian`;
+    jasmine.clock().install();
+    try {
+      fixture.detectChanges();
+      http.expectOne('/api/state').flush({ entries: [], excluded: [], undo: null });
+      await Promise.resolve();
+      fixture.detectChanges();
+      http.expectOne('/api/providers?region=IN').flush([]);
+      for (let page = 1; page <= 16; page++) {
+        http.expectOne(showing(page)).flush({ items: [], next_page: page + 1 });
+        await Promise.resolve();
+        jasmine.clock().tick(1500);
+        await Promise.resolve();
+      }
+      fixture.detectChanges();
+      http.expectNone(showing(17));
+      const view = fixture.nativeElement as HTMLElement;
+      const stage = view.querySelector('.stage-placeholder')!;
+      expect(stage.textContent).toContain('Still more to search');
+      expect(view.querySelector<HTMLSelectElement>('[aria-label="Streaming service"]')?.value).toBe('8');
+      stage.querySelector<HTMLButtonElement>('button')!.click();
+      http.expectOne(showing(17)).flush({ items: [], next_page: null });
+      await Promise.resolve();
+      fixture.detectChanges();
+      expect(view.querySelector('.stage-placeholder')?.textContent).toContain('You’re caught up');
+      http.verify();
+    } finally {
+      fixture.destroy();
+      jasmine.clock().uninstall();
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
     }

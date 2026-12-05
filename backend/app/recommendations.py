@@ -95,7 +95,6 @@ def showing(library, region, provider, page, mix="auto"):
     last_page = page
     today = date.today().isoformat()
     failure = None
-    baseline_available = False
     indian = mix == "indian" or (mix == "auto" and region == "IN")
     feeds = sources([] if indian else seeds, region, provider, page, today) if mix != "indian" else []
     if indian:
@@ -135,7 +134,6 @@ def showing(library, region, provider, page, mix="auto"):
                     failure = error
                 continue
             if not feed.optional:
-                baseline_available = True
                 last_page = max(last_page, min(result.get("total_pages", page), 500))
             for index, raw in enumerate(result.get("results", [])):
                 release = raw.get("release_date") or raw.get("first_air_date")
@@ -158,7 +156,9 @@ def showing(library, region, provider, page, mix="auto"):
                     candidate.topics[key] = topic
                 if feed.related:
                     candidate.related.add(feed.related.key)
-    if not baseline_available and not candidates and failure:
+    # An incomplete primary page cannot establish exhaustion. Use any sound picks,
+    # but keep the page so failed lanes can be retried before advancing.
+    if not candidates and failure:
         raise failure
 
     distinct = []
@@ -172,5 +172,5 @@ def showing(library, region, provider, page, mix="auto"):
     picks = rank(distinct, seeds, DECK_SIZE, indian=indian, mixed=indian and mix == "auto")
     return {
         "items": picks,
-        "next_page": page if len(distinct) > DECK_SIZE else page + 1 if page < last_page else None,
+        "next_page": page if failure or len(distinct) > DECK_SIZE else page + 1 if page < last_page else None,
     }
