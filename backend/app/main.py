@@ -92,7 +92,12 @@ def showing(user: Profile, region: Region, provider: Annotated[int | None, Query
     latest = library.state(user)
     if initial["excluded"] != latest["excluded"] or initial["excluded_equivalents"] != latest["excluded_equivalents"]:
         blocked = recommendations.deck_exclusion(latest)
-        deck["items"] = [item for item in deck["items"] if not blocked(item["title"])]
+        eligible = [item for item in deck["items"] if not blocked(item["title"])]
+        if deck["items"] and not eligible:
+            # The final check can consume the whole slate. Re-read this page with
+            # the current library rather than giving the client a false endpoint.
+            deck["next_page"] = page
+        deck["items"] = eligible
     return deck
 
 

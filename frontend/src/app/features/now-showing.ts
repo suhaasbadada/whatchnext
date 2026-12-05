@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, TemplateRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, TemplateRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom } from 'rxjs';
+import { Subject, firstValueFrom, takeUntil, timer } from 'rxjs';
 import { Availability, CinemaApi, ContentMix, Deck, Pick, Provider, Title, deckExclusion, errorMessage, image, titleKey } from '../cinema-api';
 import { CinemaState, acceptsShortcut } from '../cinema-state';
 import { TitleMetadata } from '../title-metadata';
@@ -14,6 +14,9 @@ const REGIONS = { US: 'United States', IN: 'India', GB: 'United Kingdom', CA: 'C
 type Region = keyof typeof REGIONS;
 const MIXES = { auto: 'Auto', indian: 'Indian', global: 'Global' };
 const PREFERENCES = 'whatchnext-showing-filters';
+const AUTO_PAGE_LIMIT = 16;
+const PAGE_DELAY = 420;
+const BATCH_DELAY = 1400;
 
 function savedFilters(): { region: Region; provider: string; mix: ContentMix } {
   try {
@@ -58,16 +61,21 @@ export class NowShowing {
   protected readonly deckBusy = signal(false);
   protected readonly deckError = signal('');
   protected readonly exhausted = signal(false);
+  protected readonly scanPaused = signal(false);
   protected readonly region = signal<Region>(this.preferences.region);
   protected readonly provider = signal(this.preferences.provider);
   protected readonly mix = signal<ContentMix>(this.preferences.mix);
   protected readonly providers = signal<Provider[]>([]);
+  protected readonly hasSelectedProvider = computed(() =>
+    this.providers().some(item => item.id.toString() === this.provider()));
   protected readonly providerError = signal('');
   protected readonly showingAvailability = signal(false);
   protected readonly availability = signal<Availability | null>(null);
   protected readonly availabilityError = signal('');
 
   private deckRequest = 0;
+  private readonly cancelScan = new Subject<void>();
+  private scanned = 0;
   private providerRequest = 0;
   private availabilityRequest = 0;
   private nextPage: number | null = 1;
@@ -80,12 +88,18 @@ export class NowShowing {
     });
     effect(() => {
       if (this.state.ready()) {
-        untracked(() => {
-          void this.loadDeck();
-          void this.loadProviders();
-        });
+        untracked(() => void this.loadProviders());
       }
     });
+    effect(() => {
+      const showing = this.state.panel() === 'showing';
+      if (!this.state.ready()) return;
+      untracked(() => {
+        if (showing) void this.loadDeck();
+        else this.stopScan();
+      });
+    });
+    inject(DestroyRef).onDestroy(() => this.cancelScan.next());
     this.state.libraryChanges.pipe(takeUntilDestroyed()).subscribe(change => {
       if (change.kind === 'undo') {
         this.restorePick(change.token);
@@ -97,19 +111,17 @@ export class NowShowing {
       if (this.current() !== previous) {
         this.closePanels();
       }
-      if (change.kind === 'sync' ? change.refreshDeck : change.choice !== 'skip') this.refreshNextBatch();
-      if (!this.deck().length && !this.exhausted()) void this.loadDeck();
+      // The server scores the next page against the latest library. Keep the
+      // cursor rather than repeating earlier pages each time a title is logged.
+      if (change.kind === 'edit' && change.choice === 'remove' && this.exhausted()) this.resetDeck();
+      else void this.loadDeck();
     });
   }
 
-  private refreshNextBatch() {
-    // Leave the current card and its Undo intact, but rank the next batch with the new history.
-    this.nextPage = 1;
-    this.exhausted.set(false);
-    if (this.deckBusy()) {
-      this.deckRequest++;
-      this.deckBusy.set(false);
-    }
+  private stopScan() {
+    this.deckRequest++;
+    this.cancelScan.next();
+    this.deckBusy.set(false);
   }
 
   private restorePick(token: string | null) {
@@ -118,40 +130,67 @@ export class NowShowing {
     if (!previous || previous.token !== token ||
         previous.region !== this.region() || previous.provider !== this.provider() || previous.mix !== this.mix() ||
         deckExclusion(this.state.library())(previous.pick.title)) {
-      this.resetDeck();
+      const blocked = deckExclusion(this.state.library());
+      this.deck.update(items => items.filter(item => !blocked(item.title)));
+      if (this.exhausted() && !this.current()) this.resetDeck();
+      else void this.loadDeck();
       return;
     }
     this.closePanels();
     const key = titleKey(previous.pick.title);
     this.deck.update(items => [previous.pick, ...items.filter(item => titleKey(item.title) !== key)]);
-    if (this.deckBusy()) {
-      this.deckRequest++;
-      this.deckBusy.set(false);
-    }
+    this.stopScan();
     this.deckError.set('');
-    this.exhausted.set(false);
-    this.nextPage ??= 1;
+  }
+
+  protected resumeDeck() {
+    this.scanned = 0;
+    this.scanPaused.set(false);
+    this.deckError.set('');
+    void this.loadDeck();
   }
 
   protected async loadDeck() {
-    if (this.deckBusy() || this.nextPage === null || !this.state.ready()) return;
+    if (this.deckBusy() || this.current() || this.nextPage === null || !this.state.ready() ||
+        this.state.panel() !== 'showing' || this.scanPaused() || this.deckError()) return;
     const request = ++this.deckRequest;
     this.deckBusy.set(true);
-    this.deckError.set('');
+    let repeatedEmptyPage = false;
     try {
-      // An empty page of already processed titles is not the end of the catalog.
-      for (let attempt = 0; attempt < 4 && this.nextPage !== null; attempt++) {
-        const batch: Deck = await firstValueFrom(this.api.showing(this.region(), this.provider(), this.nextPage, this.mix()));
-        if (request !== this.deckRequest) return;
-        this.nextPage = batch.next_page;
+      while (this.nextPage !== null && this.scanned < AUTO_PAGE_LIMIT) {
+        const page: number = this.nextPage;
+        const batch: Deck | null = await firstValueFrom(
+          this.api.showing(this.region(), this.provider(), page, this.mix()).pipe(takeUntil(this.cancelScan)),
+          { defaultValue: null },
+        );
+        if (request !== this.deckRequest || !batch) return;
         const blocked = deckExclusion(this.state.library());
         const items = batch.items.filter(pick => !blocked(pick.title));
+        const next = batch.next_page;
+        if (next !== null && (!Number.isInteger(next) || next < page || next > 500)) {
+          this.deckError.set('The catalog did not advance. Try again.');
+          return;
+        }
+        if (!items.length && next === page && repeatedEmptyPage) {
+          this.deckError.set('The catalog did not advance. Try again.');
+          return;
+        }
+        repeatedEmptyPage = !items.length && next === page;
+        this.nextPage = next;
+        this.exhausted.set(next === null);
         if (items.length) {
+          this.scanned = 0;
           this.deck.set(items);
           return;
         }
+        this.scanned++;
+        if (next === null || this.scanned >= AUTO_PAGE_LIMIT) break;
+        // Pace cold provider requests and give longer searches a breather every four pages.
+        const delay = this.scanned % 4 === 0 ? BATCH_DELAY : PAGE_DELAY;
+        await firstValueFrom(timer(delay).pipe(takeUntil(this.cancelScan)), { defaultValue: null });
+        if (request !== this.deckRequest) return;
       }
-      this.exhausted.set(this.nextPage === null);
+      this.scanPaused.set(this.nextPage !== null);
     } catch (error) {
       if (request === this.deckRequest) this.deckError.set(errorMessage(error, 'Could not load the next titles.'));
     } finally {
@@ -160,18 +199,16 @@ export class NowShowing {
   }
 
   protected resetDeck() {
-    this.deckRequest++;
-    this.deckBusy.set(false);
+    this.stopScan();
     this.exhausted.set(false);
     this.deck.set([]);
     this.nextPage = 1;
     this.closePanels();
-    void this.loadDeck();
+    this.resumeDeck();
   }
 
   protected changeRegion(region: Region) {
     this.region.set(region);
-    this.provider.set('');
     this.providers.set([]);
     void this.loadProviders();
     this.resetDeck();
@@ -194,8 +231,6 @@ export class NowShowing {
       const providers = await firstValueFrom(this.api.providers(this.region()));
       if (request !== this.providerRequest) return;
       this.providers.set(providers);
-      const selected = this.provider();
-      if (selected && !providers.some(item => item.id.toString() === selected)) this.changeProvider('');
     } catch {
       if (request === this.providerRequest) this.providerError.set('Services unavailable. Retry');
     }

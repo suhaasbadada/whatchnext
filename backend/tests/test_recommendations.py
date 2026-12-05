@@ -235,3 +235,25 @@ class RecommendationTest(unittest.TestCase):
         self.assertEqual(ml[0]["title"].name, "Malayalam sea story")
         self.assertIn("shares the TMDB topic “political history”", te[0]["reason"])
         self.assertTrue(any("related to Seed title on TMDB" in pick["reason"] for pick in te))
+
+    def test_primary_feed_failure_does_not_advance_or_report_exhaustion(self):
+        failed = HTTPException(503, "Temporarily unavailable", headers={"Retry-After": "45"})
+        false_exhaustion = {"entries": [], "excluded": ["movie:8"]}
+        calls = []
+
+        def incomplete(endpoint, **params):
+            calls.append(params)
+            self.assertEqual((params["watch_region"], params["with_watch_providers"]), ("IN", 8))
+            self.assertEqual(params["with_origin_country"], "IN")
+            if endpoint == "discover/tv" and "with_original_language" not in params:
+                raise failed
+            return envelope([row(8, "A listed film", [35])] if endpoint == "discover/movie" else [])
+
+        with patch.object(recommendations, "tmdb_get", side_effect=incomplete):
+            with self.assertRaises(HTTPException) as error:
+                recommendations.showing(false_exhaustion, "IN", 8, 3, "indian")
+            self.assertEqual(error.exception.headers, {"Retry-After": "45"})
+            partial = recommendations.showing({"entries": [], "excluded": []}, "IN", 8, 3, "indian")
+        self.assertEqual([pick["title"].name for pick in partial["items"]], ["A listed film"])
+        self.assertEqual(partial["next_page"], 3)
+        self.assertEqual(len(calls), 10)
